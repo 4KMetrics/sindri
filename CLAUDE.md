@@ -1,5 +1,7 @@
 # CLAUDE.md (loader)
 
+@AGENTS.md
+
 The canonical, tool-neutral project context lives in **[`AGENTS.md`](AGENTS.md)**. Always read it
 first when working in this repo — architecture, the `scripts/forge.sh` backend-invocation rule, CLI
 conventions, dev commands, and the release flow all live there.
