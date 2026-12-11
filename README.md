@@ -34,7 +34,7 @@ Requirements:
 - [`uv`](https://docs.astral.sh/uv/getting-started/installation/) — runs the backend in an isolated environment
 - `git` ≥ 2.30
 - `gh` CLI (authenticated) — needed only for `sindri-finalize` PR creation
-- Claude Code with `Task` + `ScheduleWakeup` tools
+- A current Claude Code — the loop runs on its `Agent` (subagent) and `ScheduleWakeup` tools
 
 **First-run dogfood:** walk through [`docs/DOGFOOD.md`](docs/DOGFOOD.md) on a throwaway repo before pointing sindri at real code — it verifies every skill path and catches environment gaps before you commit an overnight run.
 
@@ -100,8 +100,12 @@ pytest tests/unit/test_plugin_artifacts.py -v     # just artifact validity check
 
 ```bash
 git clone https://github.com/4KMetrics/sindri.git ~/src/sindri
-cd ~/src/sindri && ./scripts/install-plugin.sh   # symlinks the plugin only
+cd /path/to/repo-you-want-to-optimize
+claude --plugin-dir ~/src/sindri   # loads your checkout for this session only
 ```
+
+`--plugin-dir` is the supported way to run an unpublished checkout; relaunch to pick up edits to
+commands or skills. Check the artifacts any time with `claude plugin validate ~/src/sindri`.
 
 To test local backend edits (instead of the published package), point the
 launcher at your checkout before running `/sindri:forge`:

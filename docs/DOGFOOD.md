@@ -7,8 +7,7 @@ A ~15-minute guided walkthrough. Run this once in a throwaway git repo before po
 You've completed the [install](../README.md#install). Specifically:
 
 - `uv` is installed (`uv --version` works) — sindri runs its backend in an isolated environment via uvx, fetched on demand. You do NOT need a pip-installed Python package. If `uv` is missing, `/sindri:forge` prints a one-line install command and stops.
-- The plugin is symlinked into `~/.claude/plugins/sindri`.
-- You've run `/reload-plugins` (or relaunched Claude Code) since installing.
+- The plugin is loaded: either installed from the marketplace (then `/reload-plugins` or a relaunch), or — for a local checkout — you start Claude Code with `claude --plugin-dir <path-to-sindri-checkout>` in step 3. Typing `/sindri:` should list the eight commands.
 - `gh auth status` is OK (needed for the finalize step).
 
 ## 1. Create the throwaway repo
@@ -43,7 +42,8 @@ Without a remote, the dogfood still exercises every skill path except the `git p
 
 ```bash
 cd /tmp/sindri-dogfood
-claude
+claude                                    # marketplace install
+# claude --plugin-dir ~/src/sindri        # contributors: run a local checkout instead
 ```
 
 You want Claude Code to see `/tmp/sindri-dogfood` as its cwd so sindri's file paths resolve correctly.

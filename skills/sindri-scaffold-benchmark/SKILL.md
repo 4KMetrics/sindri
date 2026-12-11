@@ -1,7 +1,7 @@
 ---
 name: sindri-scaffold-benchmark
 description: Scaffold .claude/scripts/sindri/benchmark.py by scanning the repo, proposing a measurement in natural language, translating the user's refinements into Python, and running the script once to verify it emits a valid METRIC line. Never ask the user for Python or shell syntax.
-tools: Bash, Read, Write, Edit, Glob, Grep
+user-invocable: false
 ---
 
 # sindri-scaffold-benchmark — write the benchmark script
@@ -12,7 +12,7 @@ Goal: produce `.claude/scripts/sindri/benchmark.py` that, when run, prints one l
 
 - `$METRIC_NAME` — snake_case identifier (e.g., `bundle_bytes`)
 - `$GOAL_TEXT` — the user's original goal statement, for context
-- Resolve `FORGE` to this plugin's `scripts/forge.sh` (this skill lives at `<plugin-root>/skills/sindri-scaffold-benchmark/SKILL.md`, so the wrapper is `<plugin-root>/scripts/forge.sh`). The validation step below uses `"$FORGE"`.
+- `FORGE` is this plugin's backend launcher, at the absolute path `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code fills in the plugin root when it loads this file). Shell variables do not survive from one Bash call to the next, so begin every Bash call that uses it with `FORGE="${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"`. If that path was not filled in (it still begins with `${`), this Claude Code is too old to substitute it: the plugin root is then two directories above this file. The validation step below uses `"$FORGE"`.
 
 ## 1. Scan the repo
 

@@ -33,7 +33,9 @@ plans/specs are point-in-time historical snapshots — do not retro-edit them to
 ## How the backend is invoked (important)
 
 Skills and commands **never** call `python -m sindri` directly. They go through the wrapper
-`scripts/forge.sh` (resolved to a shell var `FORGE`), which runs the pinned published package via
+`scripts/forge.sh`, always written as `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code substitutes
+the plugin root into skill/command text at load; never ask the model to deduce the install path) and
+held in a shell var `FORGE` that each Bash call re-sets, which runs the pinned published package via
 `uvx --from sindri-forge==<version> python -m sindri "$@"` — zero-install, no venv. There is **no**
 `[project.scripts]` console entry point, so bare `uvx sindri-forge` fails by design; the wrapper
 invokes the module form (`python -m sindri`), never a console script.
@@ -41,7 +43,9 @@ invokes the module form (`python -m sindri`), never a console script.
 - All diagnostics go to **stderr**; **stdout stays clean** for JSON consumers (`read-state` etc.).
 - `SINDRI_FORGE_SOURCE=<path>` overrides the source to a local checkout for backend dev.
 - Two unit guards enforce this: `tests/unit/test_uvx_invocation.py` (no bare `python -m sindri`; must
-  reference `scripts/forge.sh`) and `tests/unit/test_plugin_artifacts.py` (command/skill structure).
+  reference `scripts/forge.sh`) and `tests/unit/test_plugin_artifacts.py` (command/skill structure,
+  plus `TestPlatformConformance`: plugin-root launcher path, supported frontmatter only, real tool
+  signatures).
 
 ## Conventions
 
@@ -62,6 +66,8 @@ pytest                                            # all layers
 pytest -m "not e2e" -q                            # skip the slow end-to-end loop test
 pytest tests/unit/test_plugin_artifacts.py -v     # artifact validity only
 ./scripts/smoke.sh                                # plumbing smoke in a throwaway repo
+claude plugin validate .                          # manifest + skill/command frontmatter (also in CI)
+claude --plugin-dir "$(pwd)"                      # run this checkout as the plugin (from a target repo)
 ```
 
 Note: `uv run …` may modify `uv.lock` as a side-effect — `git checkout uv.lock` before committing.

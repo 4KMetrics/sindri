@@ -88,6 +88,10 @@ also runs the **version-lockstep guard** (`TestVersionLockstep`) which fails the
 diverge — that invariant is what lets the plugin safely pin `sindri-forge==<own version>`. Third-party
 actions (`checkout`, `setup-python`, `setup-uv`) are pinned to commit SHAs.
 
+A second job, `plugin-validate`, installs a pinned Claude Code CLI and runs `claude plugin validate .`
+so a manifest or skill/command frontmatter that Claude Code cannot load fails the PR (no login needed —
+it only reads files).
+
 ### 2 · Stage a release → release-please
 
 Every push to `main` runs `release-please.yml`. It reads the [Conventional

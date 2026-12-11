@@ -94,7 +94,7 @@ Field rules:
 - **Do not mutate files outside the current working tree.** No `~/`, no `/tmp` writes that affect the repo.
 - **Do not modify the benchmark or checks scripts.** They are the trusted measurement instrument. The orchestrator independently re-runs the *committed* benchmark to verify any improvement (and refuses the keep if the script changed vs `HEAD`), so editing them cannot help — it only gets the candidate rejected as `benchmark_tampered`.
 - **Do not call `ScheduleWakeup`.** Only the orchestrator schedules.
-- **Do not dispatch further `Task` subagents.** You are the leaf of the tree.
+- **Do not dispatch further subagents** (the `Agent` tool, named `Task` in older releases). You are the leaf of the tree.
 
 ## What the orchestrator does after you return
 
