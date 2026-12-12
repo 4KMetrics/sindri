@@ -77,6 +77,7 @@ function world(on: any, files: Record<string, string>, surfaces: string[] = ['te
     return { value: disk.get(at(e.path)) }
   })
   on('fs.write', (_: unknown, e: any) => {
+    if (disk.has('READ-ONLY')) throw new Error('EACCES')
     disk.set(at(e.path), e.text)
 
     return { value: undefined }
@@ -272,6 +273,62 @@ test('running /sindri:status seats the pane and still prints the status', async 
 
   expect(seen.opened).toEqual(['sindri-run'])
   expect(ran.text).toBe('status text')
+})
+
+test('the pane opens by itself once a run: closed, it stays closed until asked for', async ($, on) => {
+  const { seen, clock } = world(on, LIVE)
+  await start($, clock)
+  expect(seen.opened).toEqual(['sindri-run'])
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'close' })
+  await ui.unmount()
+  expect(seen.closed).toEqual(['sindri-run'])
+
+  await clock.advance(60_000)
+  expect(seen.opened).toEqual(['sindri-run'])
+
+  await $.command.run({ command: 'sindri:status', args: '' } as any)
+  await clock.advance(60_000)
+  expect(seen.opened).toEqual(['sindri-run', 'sindri-run'])
+})
+
+test('asking in plain words, which reaches the status skill, seats the pane too', async ($, on) => {
+  const { seen, clock } = world(on, { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT })
+  await start($, clock)
+  expect(seen.opened).toEqual([])
+
+  await $.tool.call({ tool: 'Skill', skill: 'sindri:status' })
+  expect(seen.opened).toEqual(['sindri-run'])
+
+  await $.tool.call({ tool: 'Skill', skill: 'someone-else:status-report' })
+  expect(seen.opened).toEqual(['sindri-run'])
+})
+
+test('asking with no run leaves nothing waiting to pop open later', async ($, on) => {
+  const { disk, seen, clock } = world(on, {})
+  await start($, clock)
+  await $.command.run({ command: 'sindri:status', args: '' } as any)
+  expect(seen.opened).toEqual([])
+
+  // A paused run appears later: it is not opened unasked.
+  disk.set(STATE, STATE_TEXT)
+  disk.set(LOG, LOG_TEXT)
+  await $.tool.call({ tool: 'Bash', command: '"/x/scripts/forge.sh" init' })
+  await clock.settle()
+  expect(seen.opened).toEqual([])
+})
+
+test('a stop that cannot be written says so and points at the command', async ($, on) => {
+  const { seen, clock } = world(on, { ...LIVE, 'READ-ONLY': '' })
+  await start($, clock)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+
+  expect(seen.toasts).toEqual(['sindri: could not write the stop file. Type /sindri:stop instead.'])
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('the launcher running makes the pane look again at once', async ($, on) => {

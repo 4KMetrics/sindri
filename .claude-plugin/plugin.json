@@ -1,5 +1,6 @@
 {
   "name": "sindri",
+  "displayName": "Sindri",
   "description": "Bounded, target-driven optimization loops for any metric you can measure deterministically. Autonomous experiments, kept-or-reverted per git commit, auto-PR on success.",
   "version": "0.7.0",
   "author": {

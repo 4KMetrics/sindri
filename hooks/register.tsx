@@ -30,6 +30,7 @@ const PANE = 'sindri-run'
 const TITLE = 'Sindri run'
 // The slash commands after which the person expects to see the run.
 const RUN_COMMANDS = /^sindri:(forge|status|loop)$/
+const RUN_SKILLS = /^(sindri:)?(forge|status)$/
 // Any call of the plugin's launcher may have changed the run.
 const LAUNCHER = /scripts\/forge\.sh/
 
@@ -49,8 +50,10 @@ let timer: Timer | undefined
 let period = 0
 let eagerUntil = 0
 let isLooking = false
-let openedFor: string | undefined // the run the pane was opened for unasked
-let closedFor: string | undefined // the run the person closed the pane on
+let isWanted = false // the person asked to see the run and has not been shown it yet
+// The run the pane was last opened for. It opens by itself once a run: closed,
+// it stays closed until the person asks for it.
+let openedFor: string | undefined
 
 function pace($: EngineInterface, ms: number): void {
   if (ms === period) return
@@ -129,8 +132,11 @@ async function look($: EngineInterface): Promise<RunState | undefined> {
 }
 
 async function refresh($: EngineInterface, isAsked = false): Promise<void> {
+  // An ask that lands while a look is in flight is answered by that look.
+  if (isAsked) isWanted = true
   if (isLooking) return
   isLooking = true
+  let isShown = false
   try {
     const next = await look($)
     if (next === undefined) return
@@ -139,6 +145,7 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
 
     const { view } = next
     if (view === null) {
+      isWanted = false // there is nothing to show
       $.ui.status(undefined)
       pace($, 0)
 
@@ -147,8 +154,9 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
     $.ui.status(statusLine(view))
     for (const change of changes(before, view)) announce($, change)
 
-    if (isAsked) {
-      closedFor = undefined
+    if (isWanted) {
+      isWanted = false
+      openedFor = view.run_id
       if ((await $.session.surfaces()).length > 0) {
         await $.ui.open({ id: PANE, title: TITLE })
       }
@@ -156,13 +164,13 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
       isAutoOpen &&
       view.state === 'running' &&
       openedFor !== view.run_id &&
-      closedFor !== view.run_id &&
       // Nothing draws in a `claude -p` run: an open there only logs an error.
       (await $.session.surfaces()).length > 0
     ) {
       openedFor = view.run_id
       void $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
     }
+    isShown = true
 
     const isEager = (await $.clock.now()) < eagerUntil
     pace(
@@ -178,10 +186,18 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
   } finally {
     isLooking = false
   }
+  // The ask arrived after this look had decided what to open: look once more.
+  if (isShown && isWanted) await refresh($)
 }
 
 async function stop($: EngineInterface): Promise<void> {
-  await $.fs.write(HALT_PATH, '')
+  try {
+    await $.fs.write(HALT_PATH, '')
+  } catch {
+    $.ui.toast('sindri: could not write the stop file. Type /sindri:stop instead.')
+
+    return
+  }
   $.ui.toast(
     'halt signal sent. The run stops before its next experiment; one already in flight is discarded.',
   )
@@ -203,7 +219,6 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash', command: LAUNCHER }, async ($, e, next) => {
     const ran = await next(e)
     eagerUntil = (await $.clock.now()) + EAGER_MS
-    period = -1 // force the pace to be set again
     void refresh($)
 
     return ran
@@ -216,10 +231,9 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('ui.close', async ($, e, next) => {
-    if (e.id === PANE && e.origin.kind === 'person') {
-      closedFor = (await read($, run)).view?.run_id
-    }
+  // The same ask in plain words reaches the skill through Claude.
+  on('tool.call', { tool: 'Skill', skill: RUN_SKILLS }, async ($, e, next) => {
+    await refresh($, true)
 
     return next(e)
   })
