@@ -1,12 +1,12 @@
 ---
 name: sindri-finalize
-description: Auto-invoked by sindri-loop on clean termination with ≥1 kept commit. Generates the PR body, pushes the branch, opens a PR via gh, surfaces the URL, and archives the current run. A manual /sindri:finalize (advanced/debug) can force a PR from current kept commits; otherwise do not invoke directly.
+description: Invoked by sindri-loop when the driver reports a clean termination with ≥1 kept commit. Generates the PR body, pushes the branch, opens a PR via gh, surfaces the URL, and archives the current run. A manual /sindri:finalize (advanced/debug) can force a PR from current kept commits; otherwise do not invoke directly.
 user-invocable: false
 ---
 
 # sindri-finalize — ship the run as a PR
 
-You are the last skill in the lifecycle. You run only when the orchestrator has cleanly terminated AND at least one experiment was kept. Your job is fast (<30s), linear, and has no user interaction.
+You are the last skill in the lifecycle. You run only when the loop driver has cleanly terminated AND at least one experiment was kept. Your job is fast (<30s), linear, and has no user interaction.
 
 `FORGE` is this plugin's backend launcher, at the absolute path `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code fills in the plugin root when it loads this file). Shell variables do not survive from one Bash call to the next, so begin every Bash call that uses it with `FORGE="${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"`. If that path was not filled in (it still begins with `${`), this Claude Code is too old to substitute it: the plugin root is then two directories above this file. Backend calls below use `"$FORGE" <cmd>`.
 
@@ -14,7 +14,7 @@ You are the last skill in the lifecycle. You run only when the orchestrator has 
 
 ### 0. Re-validate the kept stack (final independent measurement)
 
-Each keep was independently verified at its own wakeup (step 6b of the loop). As a last guard against accumulated lucky-noise keeps, re-measure the **branch tip** once with the trusted benchmark and compare to the **original baseline**:
+Each keep was independently re-measured by the backend before it was committed. As a last guard against accumulated lucky-noise keeps, re-measure the **branch tip** once with the trusted benchmark and compare to the **original baseline**:
 
 ```bash
 TIP=$("$FORGE" validate-benchmark --script <benchmark path> --expected <metric_name> \

@@ -34,7 +34,7 @@ Requirements:
 - [`uv`](https://docs.astral.sh/uv/getting-started/installation/) — runs the backend in an isolated environment
 - `git` ≥ 2.30
 - `gh` CLI (authenticated) — needed only for `sindri-finalize` PR creation
-- A current Claude Code — the loop runs on its `Agent` (subagent) and `ScheduleWakeup` tools
+- Claude Code, with `claude` on your `PATH` — every experiment runs in its own headless session
 
 **First-run dogfood:** walk through [`docs/DOGFOOD.md`](docs/DOGFOOD.md) on a throwaway repo before pointing sindri at real code — it verifies every skill path and catches environment gaps before you commit an overnight run.
 
@@ -51,7 +51,7 @@ Sindri will:
 2. Scan your repo and draft a pool of 10–30 candidates.
 3. Ask you to approve / edit the pool.
 4. Check out a new branch `sindri/reduce-bundle-bytes-15pct` and run the baseline 3×.
-5. Loop autonomously — one experiment per wakeup, ~60s between them.
+5. Run the experiments back to back as a background task — each one in a fresh headless Claude Code session, each claimed win re-measured by sindri before it is committed.
 6. When the target hits (or the pool drains with ≥1 win), push the branch and open a PR.
 
 Check in anytime with `/sindri:status`. Halt with `/sindri:stop`. Abandon with `/sindri:clear`.
@@ -65,26 +65,33 @@ discrete, self-describing commands (no router, no guessing which sub-verb exists
 > /sindri:
   /sindri:forge     <goal statement>   Start a new optimization run from a goal — bounded,
                                         target-driven experiments on any deterministic metric.
+                                        With a run already active, resumes it.
   /sindri:status                       Print the status of the current run (or report none active).
-  /sindri:stop                         Signal the current run to halt at its next wakeup.
+  /sindri:stop                         Signal the current run to halt before its next experiment.
   /sindri:clear                        Abandon the current run — destructive; deletes state + branch.
   /sindri:setup                        Scaffold or repair the benchmark script for a run.
   /sindri:help                         Show the command list and a one-line overview of each.
-  /sindri:loop                         ADVANCED. Run one orchestrator tick manually, no reschedule.
+  /sindri:loop                         ADVANCED. Run exactly one experiment, then stop.
   /sindri:finalize                     ADVANCED. Force a push + PR from the run's kept commits.
 ```
 
 `forge`, `status`, `stop`, `clear`, `setup`, and `help` cover the normal lifecycle. `loop` and
-`finalize` are advanced/debug paths — the orchestrator runs them automatically during a live run.
+`finalize` are advanced/debug paths — a live run does both on its own.
 
 ## Architecture
 
-- **Python core** (`src/sindri/`) — pure functions: statistics, state file I/O, git wrappers, pool ordering, termination predicates, PR body rendering.
-- **Skills** (`skills/sindri-*/SKILL.md`) — prose prompts for the decisions that need Claude's inference: scaffolding a benchmark, proposing a candidate pool, orchestrating the loop.
-- **Subagent prompt** (`prompts/experiment-subagent.md`) — the contract every experiment subagent follows. Fresh context per experiment, no context bleed.
+- **Python core** (`src/sindri/`) — statistics, state file I/O, git wrappers, pool ordering, termination predicates, PR body rendering, and **the loop driver** (`sindri run`): one process that picks each candidate, runs it, checks nothing protected was touched, and keeps or reverts.
+- **Skills** (`skills/sindri-*/SKILL.md`) — prose prompts for the decisions that need Claude's inference: scaffolding a benchmark, proposing a candidate pool. They start the driver and act on its result; they do not run the loop.
+- **Experiment sessions** — the driver starts one headless Claude Code session per candidate (prompt: `src/sindri/prompts/experiment.md`). Fresh context per experiment, no context bleed.
 - **Measurement integrity** — a keep is committed on a re-measurement the backend runs *itself* (the trusted, tracked benchmark, in an isolated worktree), never the experiment agent's self-report. The agent proposes a win; vetted code certifies it.
 
-See [`docs/superpowers/specs/2026-04-19-sindri-design.md`](docs/superpowers/specs/2026-04-19-sindri-design.md) for the full design, and [`docs/security.md`](docs/security.md) for the secret-scanning / leak-prevention setup.
+### What the unattended sessions can do
+
+You approve the candidate pool once; after that nobody is asked anything. Each experiment session may edit files and run shell commands in the repo. It is blocked from committing, pushing, switching branches, rewriting history, spawning subagents, and anything that would need a permission prompt (web access, MCP tools — allow those in your own Claude Code settings if a candidate needs them). After every experiment the driver checks that the branch, `HEAD`, and `.sindri/` are exactly as it left them, and stops the run without committing if not. The blocks are deny rules, not a sandbox: for untrusted code, run sindri in a container.
+
+The run lives as long as its driver, which is a background task of your Claude Code session. Close the session and the run pauses; `/sindri:forge` resumes it. To run without a session at all, start the driver yourself from the repo: `uvx --from sindri-forge python -m sindri run`.
+
+See [`docs/design/adr-002-backend-owned-loop.md`](docs/design/adr-002-backend-owned-loop.md) for why the backend owns the loop, [`docs/superpowers/specs/2026-04-19-sindri-design.md`](docs/superpowers/specs/2026-04-19-sindri-design.md) for the original design, and [`docs/security.md`](docs/security.md) for the secret-scanning / leak-prevention setup.
 
 ## Development
 
@@ -113,6 +120,11 @@ launcher at your checkout before running `/sindri:forge`:
 ```bash
 export SINDRI_FORGE_SOURCE="$(pwd)"
 ```
+
+A local directory runs as an editable install, so each edit takes effect on the next call.
+`SINDRI_AGENT_CMD` replaces the experiment session with any command that reads the experiment
+prompt on stdin and prints the result JSON — the end-to-end tests use it to drive the real loop
+without a model.
 
 ## License
 

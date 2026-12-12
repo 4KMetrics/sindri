@@ -59,7 +59,7 @@ Write the final script to `.claude/scripts/sindri/benchmark.py`. Required shape:
 """Sindri benchmark — auto-generated. <one-line purpose>.
 
 Emits exactly one `METRIC <name>=<number>` line as the final stdout line.
-All other output goes to stderr so the orchestrator can ignore it.
+All other output goes to stderr so sindri can ignore it.
 """
 from __future__ import annotations
 

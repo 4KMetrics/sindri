@@ -1,6 +1,6 @@
 # Sindri — first-run dogfood
 
-A ~15-minute guided walkthrough. Run this once in a throwaway git repo before pointing sindri at real code. It exercises every skill path (`sindri-start`, `sindri-scaffold-benchmark`, `sindri-loop`, `sindri-finalize`) and the subagent prompt in the same order they'll run on real goals — so any environment gap or skill-prose bug surfaces before you're locked into an overnight run.
+A ~15-minute guided walkthrough. Run this once in a throwaway git repo before pointing sindri at real code. It exercises every skill path (`sindri-start`, `sindri-scaffold-benchmark`, `sindri-loop`, `sindri-finalize`), the loop driver, and the experiment prompt in the same order they'll run on real goals — so any environment gap or skill-prose bug surfaces before you're locked into an overnight run.
 
 ## 0. Prereqs
 
@@ -72,7 +72,7 @@ git add .claude/scripts/sindri/benchmark.py
 git commit -q -m "chore: add sindri benchmark"
 ```
 
-**Watch for:** the skill should never ask you to write or edit Python. If it does, that's a skill-prose bug worth filing. If the script prints the METRIC line on stderr instead of stdout, the orchestrator won't parse it — regenerate.
+**Watch for:** the skill should never ask you to write or edit Python. If it does, that's a skill-prose bug worth filing. If the script prints the METRIC line on stderr instead of stdout, sindri won't parse it — regenerate.
 
 ## 5. Start an actual run
 
@@ -95,7 +95,7 @@ Then it should:
 - Call `"$FORGE" init` with your approved pool.
 - Create branch `sindri/reduce-lines-40pct`.
 - Print the "run started" summary with a baseline of 50 and a target of 30.
-- `ScheduleWakeup` to trigger the orchestrator in ~60s.
+- Start the loop driver (`"$FORGE" run`) as a background task. You approve that one Bash command; nothing after it asks you anything.
 
 **Watch for:**
 
@@ -105,7 +105,7 @@ Then it should:
 
 ## 6. Let the loop run — or simulate
 
-If you wait ~60s, the orchestrator wakeup fires and dispatches the first experiment subagent. It'll apply a candidate (likely deleting a source file), run the benchmark, and return JSON. The orchestrator commits or reverts.
+The driver starts the first experiment immediately: a fresh headless Claude Code session applies a candidate (likely deleting a source file), runs the benchmark, and returns a result. The driver re-measures a claimed win itself, then commits or reverts, and moves straight to the next candidate.
 
 If you don't want to wait, run `/sindri:status` every minute. You should see kept/reverted counts increment.
 
@@ -121,16 +121,17 @@ git log --oneline sindri/reduce-lines-40pct   # kept commits
 
 - Each kept commit should be `kept: <candidate name> (Δ<signed>)`.
 - The `.sindri/` dir should NOT appear in `git log` — if it does, the `.gitignore` check failed.
-- The jsonl should grow one `experiment` record per wakeup (plus initial `session_start`, `baseline`, `baseline_complete`).
+- The jsonl should grow one `experiment` record per candidate (plus initial `session_start`, `baseline`, `baseline_complete`), bracketed by `candidate_dispatched` / `candidate_returned` events — the latter carries that session's id, cost, and turn count.
+- The background task's output shows one line per experiment, e.g. `sindri: [2] delete src/b.py → kept (40 → 30)`.
 
 ## 7. Finalize
 
 Two ways to terminate:
 
-- **Natural:** wait for the target (metric ≤ 30) or pool exhaustion. If ≥1 kept commit, sindri-finalize auto-fires on the next wakeup.
-- **Manual halt:** `/sindri:stop` — touches `.sindri/current/HALT`. The next wakeup terminates with reason `halted_by_user`; finalize fires only if at least one kept commit exists.
+- **Natural:** wait for the target (metric ≤ 30) or pool exhaustion. The driver exits, Claude Code re-invokes the session, and with ≥1 kept commit `sindri-finalize` runs.
+- **Manual halt:** `/sindri:stop` — touches `.sindri/current/HALT`. The driver stops before its next experiment with reason `halted_by_user`; finalize runs only if at least one kept commit exists.
 
-> Advanced/debug: `/sindri:finalize` forces a push + PR from the current kept commits, and `/sindri:loop` runs one orchestrator tick by hand. You rarely need either — the loop and finalize are automatic.
+> Advanced/debug: `/sindri:finalize` forces a push + PR from the current kept commits, and `/sindri:loop` runs exactly one experiment by hand. You rarely need either — the loop and finalize are automatic.
 
 Finalize should:
 
