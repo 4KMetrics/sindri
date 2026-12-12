@@ -28,13 +28,16 @@ installed, `/sindri:forge` prints a one-line install command and stops.
 > Sindri is published in the Anthropic community marketplace
 > (`anthropics/claude-plugins-community`). If you haven't added it yet:
 > `/plugin marketplace add anthropics/claude-plugins-community`.
+>
+> To install straight from this repository instead, one line:
+> `/plugin install sindri --marketplace 4KMetrics/sindri`
 
 Requirements:
 
 - [`uv`](https://docs.astral.sh/uv/getting-started/installation/) — runs the backend in an isolated environment
 - `git` ≥ 2.30
 - `gh` CLI (authenticated) — needed only for `sindri-finalize` PR creation
-- Claude Code, with `claude` on your `PATH` — every experiment runs in its own headless session
+- Claude Code 2.1.287 or newer, with `claude` on your `PATH` — every experiment runs in its own headless session, and the live run pane needs that version
 
 **First-run dogfood:** walk through [`docs/DOGFOOD.md`](docs/DOGFOOD.md) on a throwaway repo before pointing sindri at real code — it verifies every skill path and catches environment gaps before you commit an overnight run.
 
@@ -55,6 +58,32 @@ Sindri will:
 6. When the target hits (or the pool drains with ≥1 win), push the branch and open a PR.
 
 Check in anytime with `/sindri:status`. Halt with `/sindri:stop`. Abandon with `/sindri:clear`.
+
+## Watching a run
+
+While a run is going, Claude Code shows it without being asked:
+
+- **A pane beside the chat** — progress toward the target, elapsed time, cost so far, and one row per candidate with its before and after numbers. It has a **Stop** button (the same as `/sindri:stop`). It opens once when a run starts and whenever you type `/sindri:status`; close it and it stays closed until you ask for it again.
+- **One line under the prompt** — `sindri ▶ 4/5 · −8.8% of −15% · $1.42`, for when the pane is closed or the window is narrow.
+- **A toast per finished experiment**, and a desktop notification when the run ends.
+
+`/sindri:status` prints the same picture as text, in any terminal:
+
+```text
+sindri: reduce bundle_bytes by 15%    sindri/reduce-bundle-bytes-15pct
+  1,240,000 → 1,131,500 bundle_bytes  ████████████░░░░░░░░  −8.8% of −15%
+  running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42
+
+  ✔  1  Replace moment with date-fns   1,240,000 → 1,131,500 · kept · $0.62
+  ✗  2  Inline the icon sprite         1,131,500 → 1,139,250.5 · reverted · $0.42
+  !  3  Drop the lodash import         1,131,500 → 1,100,000 · checks failed · $0.38
+  ▶  4  Lazy-load the settings route   running 0:35
+  ·  5  Tree-shake the charts package
+```
+
+The pane only reads `.sindri/current/`; the one file it ever writes is the stop file. To keep it from opening by itself, turn off **Open the run pane automatically** in the plugin's options (`/plugin`, then sindri), or install with `claude plugin install sindri@claude-community --config auto_open_pane=false`.
+
+**Your own dashboards.** If your Claude Code already exports OpenTelemetry, each finished experiment and each finished run also leaves as an event (`experiment_finished`, `run_finished`) carrying numbers and status words only — metric before and after, cost, turns, counts. Candidate names, the goal and the branch never leave your machine. With no exporter configured, nothing is sent.
 
 ## Commands
 
@@ -78,10 +107,16 @@ discrete, self-describing commands (no router, no guessing which sub-verb exists
 `forge`, `status`, `stop`, `clear`, `setup`, and `help` cover the normal lifecycle. `loop` and
 `finalize` are advanced/debug paths — a live run does both on its own.
 
+`/sindri:status` and `/sindri:stop` run without a permission prompt: each is allowed one exact,
+harmless call (read the status; write the stop file). Everything that starts a run, pushes a branch
+or deletes one still asks. Claude can run `forge`, `status`, `stop` and `setup` for you when you ask
+in plain words; `clear`, `loop`, `finalize` and `help` only run when you type them.
+
 ## Architecture
 
 - **Python core** (`src/sindri/`) — statistics, state file I/O, git wrappers, pool ordering, termination predicates, PR body rendering, and **the loop driver** (`sindri run`): one process that picks each candidate, runs it, checks nothing protected was touched, and keeps or reverts.
-- **Skills** (`skills/sindri-*/SKILL.md`) — prose prompts for the decisions that need Claude's inference: scaffolding a benchmark, proposing a candidate pool. They start the driver and act on its result; they do not run the loop.
+- **Skills** (`skills/*/SKILL.md`) — the eight commands you type (`skills/forge`, `skills/status`, …) and four internal ones (`skills/sindri-*`) holding the decisions that need Claude's inference: scaffolding a benchmark, proposing a candidate pool. They start the driver and act on its result; they do not run the loop.
+- **Run pane** (`hooks/`) — a small TypeScript module Claude Code loads with the plugin. It reads the run's two state files and draws the pane, the status line, the toasts and the telemetry events. It never runs an experiment.
 - **Experiment sessions** — the driver starts one headless Claude Code session per candidate (prompt: `src/sindri/prompts/experiment.md`). Fresh context per experiment, no context bleed.
 - **Measurement integrity** — a keep is committed on a re-measurement the backend runs *itself* (the trusted, tracked benchmark, in an isolated worktree), never the experiment agent's self-report. The agent proposes a win; vetted code certifies it.
 
@@ -101,6 +136,9 @@ pytest                                            # all test layers
 pytest -m "not e2e" -q                            # skip the slow end-to-end loop test
 pytest tests/unit/test_plugin_artifacts.py -v     # just artifact validity checks
 ./scripts/smoke.sh                                # plumbing smoke in a throwaway repo
+claude plugin validate .                          # manifest, skills, and the pane module
+claude plugin test .                              # the pane's own tests (hooks/*.test.ts*)
+./scripts/run-plugin-evals.sh                     # skill checks against a real model (costs money)
 ```
 
 ### Local plugin install (contributors)

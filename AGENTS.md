@@ -29,12 +29,30 @@ ZK-proof SDK); the imported module is still `sindri`.
   headless `claude -p` session per candidate with an explicit allow/deny tool list, and validates the
   result against `SubagentResult`. "Leaf ran and failed" is a recorded result; "leaf could not run"
   raises `AgentUnavailable` and aborts the run without spending the candidate.
-- **Skills** — `skills/sindri-*/SKILL.md`. Prose prompts for decisions needing inference:
+- **Internal skills** — `skills/sindri-*/SKILL.md`. Prose prompts for decisions needing inference:
   `sindri-start`, `sindri-loop` (starts the driver as a background task and acts on its exit
   summary — it must never sequence experiments itself), `sindri-finalize`,
-  `sindri-scaffold-benchmark`. Auto/model-invoked, never typed by users.
-- **Commands** — `commands/<name>.md` → `/sindri:<name>`. Eight discrete user commands:
+  `sindri-scaffold-benchmark`. Auto/model-invoked, never typed by users (`user-invocable: false`).
+- **User commands** — `skills/<name>/SKILL.md` → `/sindri:<name>`. Eight discrete commands:
   `forge` (start), `status`, `stop`, `clear`, `setup`, `help`, plus advanced `loop`, `finalize`.
+  There is no `commands/` directory (the older plugin format). `clear`, `loop`, `finalize` and
+  `help` set `disable-model-invocation`. Only `status` and `stop` carry `allowed-tools`, each one
+  exact harmless call; anything that starts a run, pushes or deletes must keep its permission prompt.
+- **Run view** — `src/sindri/core/view.py`. One function, `build_view`, turns the state file and the
+  run log into the picture of a run (`RunView`): progress, cost, a row per candidate.
+  `sindri status` prints it as text, `sindri status --json` as JSON.
+- **Run pane** — `hooks/` (TypeScript, loaded by Claude Code through `hooks/hooks.json`; needs
+  Claude Code 2.1.287, stated as `engines` in `plugin.json`). `hooks/view.ts` is the same
+  `build_view` in TypeScript, pure; `hooks/register.tsx` holds the hooks: it reads
+  `.sindri/current/` on a timer and draws the pane, the status line, toasts, the end-of-run
+  notification, and telemetry events. It **only reads**, except the Stop button, which writes the
+  same `HALT` file `/sindri:stop` writes. It must never run an experiment or call the backend.
+  `types/index.d.ts` is its state contract. The option `auto_open_pane` is `userConfig` in
+  `plugin.json`.
+- **One fixture, two implementations** — `tests/fixtures/run_view/` holds a run and the view it must
+  produce. `tests/unit/test_view.py` holds the Python to it; `hooks/view.test.ts` holds the
+  TypeScript to it through `hooks/testdata.ts`, which `scripts/gen_pane_testdata.py` generates (a
+  pytest fails if it is stale). Change the view in both places, then regenerate.
 
 See `docs/superpowers/specs/2026-04-19-sindri-design.md` for the full design. The `docs/superpowers/`
 plans/specs are point-in-time historical snapshots — do not retro-edit them to match later changes.
@@ -58,7 +76,8 @@ invokes the module form (`python -m sindri`), never a console script.
 - Two unit guards enforce this: `tests/unit/test_uvx_invocation.py` (no bare `python -m sindri`; must
   reference `scripts/forge.sh`) and `tests/unit/test_plugin_artifacts.py` (command/skill structure,
   plus `TestPlatformConformance`: plugin-root launcher path, supported frontmatter only, real tool
-  signatures).
+  signatures; `TestRunPane`: what the pane may read, write and send; `TestSkillChecks`: the
+  `evals/` suite is well-formed).
 
 ## Conventions
 
@@ -79,11 +98,19 @@ pytest                                            # all layers
 pytest -m "not e2e" -q                            # skip the slow end-to-end loop test
 pytest tests/unit/test_plugin_artifacts.py -v     # artifact validity only
 ./scripts/smoke.sh                                # plumbing smoke in a throwaway repo
-claude plugin validate .                          # manifest + skill/command frontmatter (also in CI)
+claude plugin validate .                          # manifest, skills, the pane module (also in CI)
+claude plugin test .                              # the pane's tests, hooks/*.test.ts* (also in CI)
+./scripts/run-plugin-evals.sh --runs 1            # skills against a real model: costs money, not in CI
 claude --plugin-dir "$(pwd)"                      # run this checkout as the plugin (from a target repo)
 ```
 
 Note: `uv run …` may modify `uv.lock` as a side-effect — `git checkout uv.lock` before committing.
+
+The pane's tests cannot read files and run inside Claude Code's own engine, not Node: a test stands
+in for the engine with `on('fs.read', …)` and friends. In a hooks module, `$` may only be passed to
+functions declared at the top of the file (`claude plugin validate` rejects closures inside
+`register`). `evals/` cases get no Bash and an empty folder, so they cover what a skill says and
+which skill fires, not the backend.
 
 ## Release flow
 
