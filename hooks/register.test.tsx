@@ -70,7 +70,13 @@ function world(on: any, files: Record<string, string>, surfaces: string[] = ['te
   const clock = mock.clock(on, { now: NOW_MS })
   // The engine hands a hook the path resolved against the working directory.
   const at = (path: string) => path.replace(/^.*\.sindri\//, '.sindri/')
-  on('fs.exists', (_: unknown, e: any) => ({ value: disk.has(at(e.path)) }))
+  // A test can hold every look at the files until it lets go.
+  const gate: { hold?: Promise<void> } = {}
+  on('fs.exists', async (_: unknown, e: any) => {
+    await gate.hold
+
+    return { value: disk.has(at(e.path)) }
+  })
   on('fs.read', (_: unknown, e: any) => {
     if (!disk.has(at(e.path))) throw new Error(`ENOENT ${e.path}`)
 
@@ -117,7 +123,7 @@ function world(on: any, files: Record<string, string>, surfaces: string[] = ['te
   on('tool.call', () => ({ result: {} }))
   on('command.run', () => ({ text: 'status text' }))
 
-  return { disk, seen, clock }
+  return { disk, seen, clock, gate }
 }
 
 const HELD = JSON.stringify({
@@ -319,6 +325,31 @@ test('the pane opens by itself once a run: closed, it stays closed until asked f
   await $.command.run({ command: 'sindri:status', args: '' } as any)
   await clock.advance(60_000)
   expect(seen.opened).toEqual(['sindri-run', 'sindri-run'])
+})
+
+test('an ask that lands while a look is in flight is answered inside the command', async ($, on) => {
+  // Claude Code seats a pane at any width only when the open answers the
+  // person's own command, so the open must happen before the command goes on.
+  const { seen, clock, gate } = world(on, { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT })
+  await start($, clock)
+  expect(seen.opened).toEqual([])
+
+  let release = () => {}
+  gate.hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  // The launcher ran: a look starts and is held at its first file check.
+  await $.tool.call({ tool: 'Bash', command: '"/x/scripts/forge.sh" status' })
+
+  let openedWhenTheCommandWentOn = -1
+  const ran = $.command.run({ command: 'sindri:status', args: '' } as any).then(() => {
+    openedWhenTheCommandWentOn = seen.opened.length
+  })
+  release()
+  gate.hold = undefined
+  await ran
+
+  expect(openedWhenTheCommandWentOn).toBe(1)
 })
 
 test('asking in plain words, which reaches the status skill, seats the pane too', async ($, on) => {

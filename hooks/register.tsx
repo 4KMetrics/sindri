@@ -50,8 +50,7 @@ let isAutoOpen = true
 let timer: Timer | undefined
 let period = 0
 let eagerUntil = 0
-let isLooking = false
-let isWanted = false // the person asked to see the run and has not been shown it yet
+let looking: Promise<void> | undefined // the look in flight, if any
 // The run the pane was last opened for. It opens by itself once a run: closed,
 // it stays closed until the person asks for it.
 let openedFor: string | undefined
@@ -135,12 +134,25 @@ async function look($: EngineInterface): Promise<RunState | undefined> {
   }
 }
 
+// Looks at the run and shows it. One look at a time: a timer's look is
+// dropped while another is in flight; the person's ask waits for that one and
+// then looks itself, because Claude Code seats a pane at any width only when
+// the open happens inside the command that asked for it.
 async function refresh($: EngineInterface, isAsked = false): Promise<void> {
-  // An ask that lands while a look is in flight is answered by that look.
-  if (isAsked) isWanted = true
-  if (isLooking) return
-  isLooking = true
-  let isShown = false
+  if (looking !== undefined) {
+    if (!isAsked) return
+    await looking
+  }
+  const mine = show($, isAsked)
+  looking = mine
+  try {
+    await mine
+  } finally {
+    if (looking === mine) looking = undefined
+  }
+}
+
+async function show($: EngineInterface, isAsked: boolean): Promise<void> {
   try {
     const next = await look($)
     if (next === undefined) return
@@ -149,7 +161,6 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
 
     const { view } = next
     if (view === null) {
-      isWanted = false // there is nothing to show
       $.ui.status(undefined)
       pace($, 0)
 
@@ -158,8 +169,7 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
     $.ui.status(statusLine(view))
     for (const change of changes(before, view)) announce($, change)
 
-    if (isWanted) {
-      isWanted = false
+    if (isAsked) {
       openedFor = view.run_id
       if ((await $.session.surfaces()).length > 0) {
         await $.ui.open({ id: PANE, title: TITLE })
@@ -174,7 +184,6 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
       openedFor = view.run_id
       void $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
     }
-    isShown = true
 
     const now = await $.clock.now()
     // The driver lets the lock go for a moment between experiments. A look
@@ -192,11 +201,7 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
     )
   } catch {
     // A display must never break the session it sits in.
-  } finally {
-    isLooking = false
   }
-  // The ask arrived after this look had decided what to open: look once more.
-  if (isShown && isWanted) await refresh($)
 }
 
 async function stop($: EngineInterface): Promise<void> {
