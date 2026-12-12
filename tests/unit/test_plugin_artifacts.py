@@ -428,8 +428,58 @@ class TestRunPane:
         """Run events go to the user's own collector. They carry numbers and
         status words; candidate names, goals and branches stay on the machine."""
         source = self.MODULE.read_text(encoding="utf-8")
-        blocks = re.findall(r"attributes: \{(.*?)\n\s*\},\n\s*\}\)", source, flags=re.S)
+        blocks = re.findall(r"attributes: \{(.*?)\n\s*\},\n\s*\}\)", source, flags=re.DOTALL)
         assert len(blocks) == 2
         for block in blocks:
             for leaked in ("name", "goal", "branch", "metric:", "files"):
                 assert leaked not in block, f"telemetry attributes mention {leaked!r}"
+
+
+class TestSkillChecks:
+    """The cases under evals/ run the skills against a real model
+    (`./scripts/run-plugin-evals.sh`). That costs money, so pytest only checks
+    the suite is well-formed; a malformed case fails the whole paid run."""
+
+    EVALS = REPO_ROOT / "evals"
+    RUNNER = REPO_ROOT / "scripts" / "run-plugin-evals.sh"
+    PROMPT_KEYS = frozenset({
+        "name", "description", "tags", "plugins", "runs", "expected_outcome", "model",
+        "max_turns", "timeout_seconds", "allowed_tools", "disallowed_tools",
+        "append_system_prompt", "env",
+    })
+    GRADER_TYPES = frozenset({"regex", "tool_used", "tool_order", "file_exists", "llm", "baseline"})
+    # The only tools a case may pre-approve; anything else needs an operator grant.
+    READ_ONLY = frozenset({"Read", "Glob", "Grep", "Skill"})
+
+    def _cases(self) -> list[Path]:
+        return sorted(p for p in self.EVALS.iterdir() if p.is_dir() and p.name != "results")
+
+    def test_there_are_cases(self) -> None:
+        assert len(self._cases()) >= 4
+
+    def test_each_case_has_a_prompt_with_known_fields(self) -> None:
+        for case in self._cases():
+            prompt = case / "prompt.md"
+            assert prompt.is_file(), f"{case.name}: missing prompt.md"
+            fm = _parse_frontmatter(prompt)
+            assert set(fm) <= self.PROMPT_KEYS, f"{case.name}: unknown prompt fields"
+            assert fm.get("description"), f"{case.name}: say what the case checks"
+            assert set(fm.get("allowed_tools", [])) <= self.READ_ONLY, case.name
+            assert prompt.read_text().split("---\n", 2)[2].strip(), f"{case.name}: empty prompt"
+
+    def test_each_case_is_graded(self) -> None:
+        for case in self._cases():
+            graders = sorted((case / "graders").glob("*.md"))
+            assert graders, f"{case.name}: a case with no grader cannot fail"
+            for grader in graders:
+                fm = _parse_frontmatter(grader)
+                assert fm.get("type") in self.GRADER_TYPES, f"{case.name}/{grader.name}"
+
+    def test_the_runner_keeps_reports_local_and_caps_the_spend(self) -> None:
+        text = self.RUNNER.read_text()
+        assert self.RUNNER.stat().st_mode & 0o111, "the runner must be executable"
+        assert "--no-publish" in text, "without it the report is published to claude.ai"
+        assert "--max-cost-usd" in text
+
+    def test_results_are_not_committed(self) -> None:
+        assert "evals/results/" in (REPO_ROOT / ".gitignore").read_text()

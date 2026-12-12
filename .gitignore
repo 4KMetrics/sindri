@@ -5,6 +5,10 @@
 .superpowers/
 .remember/
 
+# Claude Code plugin tooling output
+evals/results/
+.claude-plugin/types/
+
 # Python
 __pycache__/
 *.py[cod]
