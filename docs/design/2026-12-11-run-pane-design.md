@@ -90,7 +90,7 @@ pane and the text status share one view of the run.
 | `claude plugin test` | `hooks/*.test.ts*`, CI | the pane is tested against the engine |
 | `claude plugin eval` | `evals/`, `scripts/run-plugin-evals.sh` | skills checked against a real model |
 | One-line install | README | `/plugin install sindri --marketplace 4KMetrics/sindri` |
-| Icon | `.claude-plugin/icon.png` | the logo Nimesh supplied, centred and resized to 1024 px |
+| Icon | `.claude-plugin/icon.png` | the logo Nimesh supplied: centred, resized to 1024 px, background made transparent |
 
 ## What was left out, and why
 
