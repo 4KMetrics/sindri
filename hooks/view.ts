@@ -318,8 +318,8 @@ const NAME_TONE: Record<RowStatus, Tone> = {
   pending: 'dim',
 }
 
-// Past this the two ends of a row drift too far apart to read as one row.
-const MAX_WIDTH = 76
+// Past this a row's name and its outcome sit too far apart to read as one row.
+const MAX_WIDTH = 96
 
 // Left and right on one line when they fit, the right part on a line of its
 // own when they do not.
@@ -426,13 +426,12 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
     return what === '' ? [] : [{ text: what, tone: TONE[row.status] }]
   }
 
+  // Wide enough, the outcomes line up in a column of their own after the
+  // longest name, so the rows read as a table.
+  const nameWidth = Math.max(...view.rows.map(row => Array.from(row.name).length), 1)
+  const outcomeWidth = Math.max(...view.rows.map(row => Array.from(outcome(row)).length), 0)
   const isWide =
-    view.rows.length <= room &&
-    view.rows.every(row => {
-      const what = Array.from(outcome(row)).length
-
-      return leadWidth + Array.from(row.name).length + (what > 0 ? what + 2 : 0) <= width
-    })
+    view.rows.length <= room && leadWidth + nameWidth + 2 + outcomeWidth <= width
   const isTwoLine =
     !isWide && view.rows.reduce((n, row) => n + (outcome(row) === '' ? 1 : 2), 0) <= room
 
@@ -467,11 +466,13 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
       tone: NAME_TONE[row.status],
     })
     if (isWide) {
+      const what = tail(row)
+      const pad = ' '.repeat(nameWidth - Array.from(row.name).length + 2)
       body.push({
         kind: 'text',
         key: `row-${row.id}`,
-        left: [...lead(row), name(width)],
-        right: tail(row),
+        left: [...lead(row), name(width), ...(what.length > 0 ? [{ text: pad, tone: 'plain' as Tone }, ...what] : [])],
+        right: [],
       })
     } else if (isTwoLine) {
       body.push({

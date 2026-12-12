@@ -81,8 +81,8 @@ test('the status line says where the run is', async () => {
   )
 })
 
-test('a wide pane gives each candidate one line, its outcome at the right edge', async () => {
-  const lines = paneLines(live(), 76, 30)
+test('a wide pane gives each candidate one line, its outcome in a column of its own', async () => {
+  const lines = paneLines(live(), 96, 30)
   const text = lines.map(lineText)
 
   expect(text[0]).toBe('reduce bundle_bytes by 15%   running  8:25')
@@ -93,8 +93,10 @@ test('a wide pane gives each candidate one line, its outcome at the right edge',
     value: 0.5833,
   })
   expect(text).toContain('✔ 1 kept   ✗ 1 reverted   ! 1 errored   · 2 pending  $1.42')
-  expect(text).toContain('✔ 1  Replace moment with date-fns  1,240,000 → 1,131,500 · kept · $0.62')
-  expect(text).toContain('▶ 4  Lazy-load the settings route  running 0:35')
+  const first = text.find(line => line.startsWith('✔ 1  '))!
+  const fourth = text.find(line => line.startsWith('▶ 4  '))!
+  expect(first).toBe('✔ 1  Replace moment with date-fns   1,240,000 → 1,131,500 · kept · $0.62')
+  expect(fourth.indexOf('running 0:35')).toBe(first.indexOf('1,240,000'))
   expect(text[text.length - 1]).toBe('· 5  Tree-shake the charts package')
 })
 

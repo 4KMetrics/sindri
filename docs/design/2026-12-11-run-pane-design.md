@@ -20,24 +20,26 @@ task, so while a run was going the chat showed nothing at all.
 A pane beside the chat. It opens when a run starts and redraws as experiments finish:
 
 ```
-Sindri run
-reduce bundle_bytes by 15%
-1,240,000 → 1,131,500 bundle_bytes
-████████████░░░░░░░░ −8.8% of −15%
-running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42
+ reduce bundle_bytes by 15%                         running  8:25
 
-✔ 1 Replace moment with date-fns
-    1,240,000 → 1,131,500 · kept · $0.62
-✗ 2 Inline the icon sprite
-    1,131,500 → 1,139,250.5 · reverted · $0.42
-! 3 Drop the lodash import
-    1,131,500 → 1,100,000 · checks failed · $0.38
-▶ 4 Lazy-load the settings route
-    running 0:35
-· 5 Tree-shake the charts package
+ 1,240,000 → 1,131,500 bundle_bytes   −8.8% of −15%
+ ███████████████████████████░░░░░░░░░░░░░░░░░░░
 
-[Stop] [Close]
+ ✔ 1 kept   ✗ 1 reverted   ! 1 errored   · 2 pending        $1.42
+
+ ✔ 1  Replace moment with date-fns     1,240,000 → 1,131,500 · kept · $0.62
+ ✗ 2  Inline the icon sprite           1,131,500 → 1,139,250.5 · reverted · $0.42
+ ! 3  Drop the lodash import           1,131,500 → 1,100,000 · checks failed · $0.38
+ ▶ 4  Lazy-load the settings route     running 0:35
+ · 5  Tree-shake the charts package
+
+ [ Stop ] [ Close ]
 ```
+
+`running` is a filled badge (`finished` turns green when the target was hit), the
+bar is the terminal's own progress bar, and the outcomes line up in a column.
+As the pane narrows a candidate takes two lines, then one clipped line with only
+its outcome word, then a window around the running one.
 
 One line under the prompt during a run: `sindri: ▶ 4/5 · −8.8% of −15% · $1.42`. A toast per finished
 experiment. A notification when the run ends. `/sindri:status` prints the same picture as text.
