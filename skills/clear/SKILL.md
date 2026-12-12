@@ -1,5 +1,7 @@
 ---
+name: clear
 description: Abandon the current sindri run — destructive; deletes run state and the run branch.
+disable-model-invocation: true
 ---
 
 # /sindri:clear — abandon the run

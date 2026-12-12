@@ -72,8 +72,33 @@ class TestResetHardToHead:
         (tmp_git_repo / "new.txt").write_text("untracked\n")
         assert is_working_tree_clean() is False
         reset_hard_to_head()
-        # Modified tracked file reverts; untracked file remains (git reset doesn't touch untracked).
         assert (tmp_git_repo / "README.md").read_text() == "# test\n"
+        # A reverted experiment's NEW files must go too — otherwise the next
+        # experiment is measured with them and `git add -A` commits them.
+        assert not (tmp_git_repo / "new.txt").exists()
+        assert is_working_tree_clean() is True
+
+    def test_removes_untracked_directories(self, tmp_git_repo: Path) -> None:
+        (tmp_git_repo / "pkg" / "sub").mkdir(parents=True)
+        (tmp_git_repo / "pkg" / "sub" / "mod.py").write_text("x = 1\n")
+        reset_hard_to_head()
+        assert not (tmp_git_repo / "pkg").exists()
+
+    def test_keeps_gitignored_files(self, tmp_git_repo: Path) -> None:
+        (tmp_git_repo / ".gitignore").write_text("node_modules/\n")
+        subprocess.run(["git", "add", ".gitignore"], check=True, cwd=tmp_git_repo)
+        subprocess.run(["git", "commit", "-qm", "ignore"], check=True, cwd=tmp_git_repo)
+        (tmp_git_repo / "node_modules").mkdir()
+        (tmp_git_repo / "node_modules" / "dep.js").write_text("1\n")
+        reset_hard_to_head()
+        assert (tmp_git_repo / "node_modules" / "dep.js").exists(), "dependency dirs must survive"
+
+    def test_never_removes_run_state_even_when_not_gitignored(self, tmp_git_repo: Path) -> None:
+        state = tmp_git_repo / ".sindri" / "current"
+        state.mkdir(parents=True)
+        (state / "sindri.md").write_text("state\n")
+        reset_hard_to_head()
+        assert (state / "sindri.md").exists(), "the run's own state must never be cleaned"
 
 
 class TestDeleteBranch:

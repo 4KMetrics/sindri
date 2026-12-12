@@ -52,3 +52,25 @@ jobs:
       - name: Smoke
         if: matrix.python-version == '3.12'
         run: ./scripts/smoke.sh
+
+  plugin-validate:
+    # The plugin artifacts (manifest, marketplace entry, skill/command frontmatter)
+    # are prose — pytest checks their text, this checks Claude Code can load them.
+    # No login needed: `plugin validate` reads files only.
+    name: claude plugin validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+
+      - name: Install Claude Code CLI (pinned)
+        run: npm install --global @anthropic-ai/claude-code@2.1.341
+
+      - name: Validate plugin + marketplace manifests
+        run: claude plugin validate .
+
+      # The run pane (hooks/register.tsx) is code that loads inside Claude Code.
+      # Its tests run against the engine itself: no session, no model, no login.
+      - name: Test the run pane
+        run: claude plugin test .

@@ -88,6 +88,14 @@ also runs the **version-lockstep guard** (`TestVersionLockstep`) which fails the
 diverge — that invariant is what lets the plugin safely pin `sindri-forge==<own version>`. Third-party
 actions (`checkout`, `setup-python`, `setup-uv`) are pinned to commit SHAs.
 
+A second job, `plugin-validate`, installs a pinned Claude Code CLI and runs `claude plugin validate .`
+so a manifest or skill frontmatter that Claude Code cannot load fails the PR (no login needed —
+it only reads files). The same job runs `claude plugin test .`: the run pane's own tests
+(`hooks/*.test.ts*`), against the engine in that pinned CLI, with no session and no model.
+
+The `evals/` suite is **not** in CI. It runs the skills in real Claude Code sessions, which needs a
+model credential and costs money per run; run it by hand with `./scripts/run-plugin-evals.sh`.
+
 ### 2 · Stage a release → release-please
 
 Every push to `main` runs `release-please.yml`. It reads the [Conventional

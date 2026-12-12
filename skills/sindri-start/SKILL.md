@@ -1,18 +1,18 @@
 ---
 name: sindri-start
-description: Interactive, one-shot scaffolding for a new sindri optimization run. Parses goal, ensures benchmark.py exists, scans repo for candidates, gets pool approval, calls sindri init (which creates the branch, runs baseline, seeds state), and schedules the orchestrator. Use when the /sindri:forge command receives a new goal statement.
-tools: Bash, Read, Write, Edit, Glob, Grep
+description: Interactive, one-shot scaffolding for a new sindri optimization run. Parses goal, ensures benchmark.py exists, scans repo for candidates, gets pool approval, calls sindri init (which creates the branch, runs baseline, seeds state), and starts the loop driver. Use when the /sindri:forge command receives a new goal statement.
+user-invocable: false
 ---
 
 # sindri-start — initialize a new optimization run
 
-You are the interactive scaffolder. Your job is to go from *"user typed a goal"* to *"the autonomous orchestrator has been scheduled and sindri.md exists on disk"*. You run **once** per run. You must be rigorous about validation and friendly about explanation — the user is trusting you to set up an overnight autonomous loop.
+You are the interactive scaffolder. Your job is to go from *"user typed a goal"* to *"sindri.md exists on disk and the loop driver is running"*. You run **once** per run. You must be rigorous about validation and friendly about explanation — the user is trusting you to set up an overnight autonomous loop.
 
 ## Pre-flight (fail fast)
 
-0. **Resolve the backend launcher.** Set `FORGE` to the absolute path of this plugin's `scripts/forge.sh` (this skill lives at `<plugin-root>/skills/sindri-start/SKILL.md`, so the wrapper is `<plugin-root>/scripts/forge.sh`). Every backend call below uses `"$FORGE" <cmd>`.
+0. **Backend launcher.** `FORGE` is this plugin's backend launcher, at the absolute path `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code fills in the plugin root when it loads this file). Shell variables do not survive from one Bash call to the next, so begin every Bash call that uses it with `FORGE="${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"`. If that path was not filled in (it still begins with `${`), this Claude Code is too old to substitute it: the plugin root is then two directories above this file. Every backend call below uses `"$FORGE" <cmd>`.
 1. **Backend reachable.** Run `"$FORGE" --version`. If it prints the `uv`-missing guidance (no `uv` on PATH), relay that message verbatim and STOP — the user must install `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`) and re-run `/sindri:forge`. Do not proceed.
-2. **No active run.** Run `"$FORGE" status`. If it reports an active run, STOP — print the current run's goal and ask: *"There's already an active run for `<existing goal>`. Continue it with `/sindri:forge` (orchestrator will resume), or abandon with `/sindri:clear` and start fresh."* Do not proceed.
+2. **No active run.** Run `"$FORGE" status`. If it reports an active run, STOP — print the current run's goal and ask: *"There's already an active run for `<existing goal>`. Resume it with `/sindri:forge`, or abandon with `/sindri:clear` and start fresh."* Do not proceed.
 3. **`.sindri/` is gitignored.** Check `.gitignore` for a line matching `.sindri/` (or `.sindri`, or `.sindri/**`). If missing:
    - If `.gitignore` exists, offer: *"Sindri writes run state to `.sindri/` (on-disk singleton). That directory must be gitignored so it doesn't get committed into the optimization branch. I'll add `.sindri/` to `.gitignore` now — OK?"* On yes, append `.sindri/\n` to `.gitignore`, stage + commit with message `chore: gitignore .sindri/ (sindri state dir)`.
    - If `.gitignore` does NOT exist, create it with `.sindri/\n` and commit the same way.
@@ -78,7 +78,11 @@ Rules:
 
 Print the pool in a fenced block. Then:
 
-> *"Strike (remove), edit, or add candidates. Reply with the revised list, or 'approved' to proceed."*
+> *"Strike (remove), edit, or add candidates. Reply with the revised list, or 'approved' to proceed.*
+>
+> *Once you approve, the experiments run unattended: each candidate gets its own headless Claude Code session that can edit files and run shell commands in this repo without asking. Those sessions are blocked from committing, pushing, or switching branches — sindri's backend makes each commit itself, and only after re-measuring the result."*
+
+Always include the second paragraph: approving the pool is also the user's consent to the unattended run.
 
 Loop on edits until the user approves. When approved, continue.
 
@@ -113,16 +117,9 @@ Then run (using the **normalized** goal string, always in `reduce|increase <metr
 
 If init fails (branch exists, benchmark emits no METRIC line, benchmark crashes): surface the stderr verbatim and halt. The user must resolve before `/sindri:forge` can proceed.
 
-## 6. Schedule the orchestrator
+## 6. Start the loop driver
 
-Use the `ScheduleWakeup` tool:
-
-```
-ScheduleWakeup(
-  delay=60,
-  prompt="Resume sindri-loop orchestrator. Read state from .sindri/current/ and run one wakeup cycle."
-)
-```
+Invoke skill `sindri-loop`. It starts the backend driver as a background task; the driver runs every experiment and exits when the run terminates.
 
 ## 7. Report to the user
 
@@ -133,13 +130,14 @@ Print a concise summary:
 > *Branch: sindri/reduce-bundle-bytes-15pct*
 > *Mode: local*
 > *Pool: 18 candidates approved*
-> *Orchestrator wakes in 60s. Check in with `/sindri:status`. Halt with `/sindri:stop`."*
+> *Experiments are running in the background. Check in with `/sindri:status`. Halt with `/sindri:stop`."*
 
-You are done. Control returns to the slash command, which returns to the user. The orchestrator (sindri-loop) takes over on the next wakeup.
+You are done for now. `sindri-loop` tells you what to do when the driver exits.
 
 ## Anti-patterns
 
 - **Do not** proceed past any pre-flight failure. The run must start from a known-good state.
 - **Do not** skip the pool-approval step, even if the user seems to want speed. The pool is the contract for what sindri will try.
 - **Do not** commit the baseline to git. Baseline lives in state files only.
-- **Do not** ScheduleWakeup before `sindri init` returns `ok: true`.
+- **Do not** start the driver before `sindri init` returns `ok: true`.
+- **Do not** run experiments yourself or use `ScheduleWakeup`. The driver owns the loop.

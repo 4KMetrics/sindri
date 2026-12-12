@@ -1,5 +1,6 @@
 {
   "name": "sindri",
+  "displayName": "Sindri",
   "description": "Bounded, target-driven optimization loops for any metric you can measure deterministically. Autonomous experiments, kept-or-reverted per git commit, auto-PR on success.",
   "version": "0.7.0",
   "author": {
@@ -17,5 +18,17 @@
     "performance",
     "ci",
     "bundle-size"
-  ]
+  ],
+  "engines": {
+    "claude-code": ">=2.1.287"
+  },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "auto_open_pane": {
+      "type": "boolean",
+      "title": "Open the run pane automatically",
+      "description": "Show the live run pane beside the chat when a run starts. Off: open it yourself with /sindri:status.",
+      "default": true
+    }
+  }
 }

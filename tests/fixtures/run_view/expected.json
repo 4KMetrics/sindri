@@ -1,0 +1,77 @@
+{
+  "run_id": "r-fixture",
+  "goal": "reduce bundle_bytes by 15%",
+  "metric": "bundle_bytes",
+  "direction": "reduce",
+  "target_pct": 15.0,
+  "branch": "sindri/reduce-bundle-bytes-15pct",
+  "baseline": 1240000.0,
+  "current": 1131500.0,
+  "delta_pct": -8.75,
+  "progress": 0.5833,
+  "state": "running",
+  "reason": null,
+  "elapsed_seconds": 505,
+  "kept": 1,
+  "reverted": 1,
+  "errored": 1,
+  "pending": 2,
+  "cost_usd": 1.42,
+  "rows": [
+    {
+      "id": 1,
+      "name": "Replace moment with date-fns",
+      "status": "kept",
+      "result": "improved",
+      "before": 1240000.0,
+      "after": 1131500.0,
+      "cost_usd": 0.62,
+      "turns": 14,
+      "running_seconds": null
+    },
+    {
+      "id": 2,
+      "name": "Inline the icon sprite",
+      "status": "reverted",
+      "result": "regressed",
+      "before": 1131500.0,
+      "after": 1139250.5,
+      "cost_usd": 0.42,
+      "turns": 9,
+      "running_seconds": null
+    },
+    {
+      "id": 3,
+      "name": "Drop the lodash import",
+      "status": "check_failed",
+      "result": "check_failed",
+      "before": 1131500.0,
+      "after": 1100000.0,
+      "cost_usd": 0.38,
+      "turns": 11,
+      "running_seconds": null
+    },
+    {
+      "id": 4,
+      "name": "Lazy-load the settings route",
+      "status": "running",
+      "result": null,
+      "before": null,
+      "after": null,
+      "cost_usd": null,
+      "turns": null,
+      "running_seconds": 35
+    },
+    {
+      "id": 5,
+      "name": "Tree-shake the charts package",
+      "status": "pending",
+      "result": null,
+      "before": null,
+      "after": null,
+      "cost_usd": null,
+      "turns": null,
+      "running_seconds": null
+    }
+  ]
+}
