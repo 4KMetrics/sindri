@@ -90,6 +90,7 @@ pane and the text status share one view of the run.
 | `claude plugin test` | `hooks/*.test.ts*`, CI | the pane is tested against the engine |
 | `claude plugin eval` | `evals/`, `scripts/run-plugin-evals.sh` | skills checked against a real model |
 | One-line install | README | `/plugin install sindri --marketplace 4KMetrics/sindri` |
+| Icon | `.claude-plugin/icon.png` | the logo Nimesh supplied, centred and resized to 1024 px |
 
 ## What was left out, and why
 
@@ -98,7 +99,6 @@ pane and the text status share one view of the run.
 - **Plugin subagents.** The experiment runs in its own headless session with its own tool rules;
   a subagent of the chat session would share the chat's permissions and context.
 - **MCP server, LSP, output styles, themes, sounds, `bin/`.** Sindri has nothing for them to do.
-- **Icon.** A brand asset; it is Nimesh's to supply. `claude plugin validate` warns until it exists.
 
 ## Decisions (the agent's calls, open to correction)
 

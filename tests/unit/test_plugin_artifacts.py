@@ -49,6 +49,19 @@ class TestPluginManifest:
             assert key in data, f"missing required field: {key}"
         assert data["name"] == "sindri"
 
+    def test_icon_meets_the_listing_rules(self) -> None:
+        """Claude Code takes a square PNG or JPEG, 512-2048 px a side, under 2 MB,
+        found at .claude-plugin/icon.png with no manifest entry."""
+        import struct
+
+        icon = REPO_ROOT / ".claude-plugin" / "icon.png"
+        data = icon.read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n", "icon.png is not a PNG"
+        width, height = struct.unpack(">II", data[16:24])
+        assert width == height, f"icon must be square, got {width}x{height}"
+        assert 512 <= width <= 2048, f"icon side {width} px is outside 512-2048"
+        assert len(data) < 2 * 1024 * 1024, "icon must be under 2 MB"
+
 
 class TestVersionLockstep:
     """The matched-pair invariant the whole uvx distribution depends on.

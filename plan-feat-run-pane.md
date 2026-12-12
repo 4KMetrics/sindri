@@ -31,7 +31,7 @@ part of the current Claude Code plugin platform that fits Sindri.
 ## Needs Nimesh
 
 - [ ] Look at the real pane once: `claude --plugin-dir <this checkout>` in a repo with a run.
-- [ ] Plugin icon (brand asset).
+- [x] Plugin icon: `.claude-plugin/icon.png`, from the logo Nimesh supplied on 2026-12-12 (centred and resized only).
 - [ ] Pre-approve the calls that start a run and push a branch, or keep the prompts.
 - [ ] Evals in CI (needs a model credential in repository secrets).
 - [ ] Let a stop finish the running experiment (changes ADR-001).
