@@ -467,7 +467,7 @@ def _add_status(sub: argparse._SubParsersAction) -> None:
 def _handle_status(args: argparse.Namespace) -> int:
     from datetime import datetime, timezone
 
-    from sindri.core.lock import LOCK_FILENAME
+    from sindri.core.lock import STALE_AGE_MULTIPLIER, is_held
     from sindri.core.state import StateIOError, read_jsonl, read_state
     from sindri.core.view import build_view, render_text
 
@@ -479,11 +479,14 @@ def _handle_status(args: argparse.Namespace) -> int:
         print("null" if args.json else "sindri: no active run (.sindri/current/ not found)")
         return 0
 
+    # "Held" by the lock's own rule: a lock left by a killed driver stops
+    # counting once it is past the age at which another driver would take it.
+    timeout = float(state.guardrails.timeout_per_experiment_seconds or 1800)
     view = build_view(
         state,
         read_jsonl(current / "sindri.jsonl"),
         now=datetime.now(tz=timezone.utc),
-        lock_held=(current / LOCK_FILENAME).exists(),
+        lock_held=is_held(dir=current, max_age_seconds=STALE_AGE_MULTIPLIER * timeout),
     )
     print(view.model_dump_json() if args.json else render_text(view))
     return 0

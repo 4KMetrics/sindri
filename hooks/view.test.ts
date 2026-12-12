@@ -14,14 +14,21 @@ import {
 } from './view'
 
 const NOW_MS = Date.parse(NOW)
-const live = () => buildView(STATE_TEXT, LOG_TEXT, NOW_MS, true)!
+// What the driver writes while it works: who holds the run, and since when.
+const LOCK_TEXT = JSON.stringify({
+  pid: 4242,
+  host: 'forge',
+  started_at: '2026-12-11T18:07:50.123456+00:00',
+  token: 't',
+})
+const live = () => buildView(STATE_TEXT, LOG_TEXT, NOW_MS, LOCK_TEXT)!
 
 test('the view equals the fixture the Python view is held to', async () => {
-  expect(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, true)).toEqual(EXPECTED)
+  expect(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, LOCK_TEXT)).toEqual(EXPECTED)
 })
 
 test('without the lock nothing is running', async () => {
-  const view = buildView(STATE_TEXT, LOG_TEXT, NOW_MS, false)!
+  const view = buildView(STATE_TEXT, LOG_TEXT, NOW_MS, undefined)!
 
   expect(view.state).toBe('idle')
   expect(view.rows.map(row => row.status)).toEqual([
@@ -40,7 +47,7 @@ test('a terminated run is finished, with its recorded duration', async () => {
     reason: 'pool_empty',
     wall_clock_seconds: 470,
   })
-  const view = buildView(STATE_TEXT, `${LOG_TEXT}${done}\n`, NOW_MS + 3_600_000, true)!
+  const view = buildView(STATE_TEXT, `${LOG_TEXT}${done}\n`, NOW_MS + 3_600_000, LOCK_TEXT)!
 
   expect([view.state, view.reason, view.elapsed_seconds]).toEqual([
     'finished',
@@ -51,8 +58,8 @@ test('a terminated run is finished, with its recorded duration', async () => {
 })
 
 test('an unreadable state file gives no view', async () => {
-  expect(buildView('half a fi', LOG_TEXT, NOW_MS, true)).toBeUndefined()
-  expect(buildView('---\n{"goal": ', LOG_TEXT, NOW_MS, true)).toBeUndefined()
+  expect(buildView('half a fi', LOG_TEXT, NOW_MS, LOCK_TEXT)).toBeUndefined()
+  expect(buildView('---\n{"goal": ', LOG_TEXT, NOW_MS, LOCK_TEXT)).toBeUndefined()
 })
 
 test('numbers, percents, clocks and bars read as the Python side prints them', async () => {
@@ -66,7 +73,7 @@ test('numbers, percents, clocks and bars read as the Python side prints them', a
 
 test('the status line says where the run is', async () => {
   expect(statusLine(live())).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
-  expect(statusLine(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, false)!)).toBe(
+  expect(statusLine(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, undefined)!)).toBe(
     'sindri ⏸ 3/5 done · −8.8% of −15% · $1.42',
   )
 })
@@ -108,12 +115,12 @@ test('no line is wider than the pane', async () => {
 })
 
 test('changes names what finished between two looks, and nothing across runs', async () => {
-  const before = buildView(STATE_TEXT, LOG_TEXT, NOW_MS, true)!
+  const before = buildView(STATE_TEXT, LOG_TEXT, NOW_MS, LOCK_TEXT)!
   const kept = STATE_TEXT.replace(
     '"expected_impact_pct": -5.0, "status": "pending"',
     '"expected_impact_pct": -5.0, "status": "kept"',
   )
-  const after = buildView(kept, LOG_TEXT, NOW_MS, false)!
+  const after = buildView(kept, LOG_TEXT, NOW_MS, undefined)!
 
   const found = changes(before, after)
   expect(found.map(change => change.kind)).toEqual(['experiment'])
@@ -121,4 +128,38 @@ test('changes names what finished between two looks, and nothing across runs', a
 
   expect(changes(null, after)).toEqual([])
   expect(changes({ ...before, run_id: 'another' }, after)).toEqual([])
+})
+
+const FINISHED_4 = `${JSON.stringify({
+  ts: '2026-12-11T18:08:20.000001Z',
+  type: 'experiment',
+  id: 4,
+  candidate: 'Lazy-load the settings route',
+  metric_before: 1131500,
+  metric_after: 1131500,
+  status: 'regressed',
+})}\n`
+
+test('between experiments a live driver is still running', () => {
+  const view = buildView(STATE_TEXT, LOG_TEXT + FINISHED_4, NOW_MS, LOCK_TEXT)!
+
+  expect(view.state).toBe('running')
+  expect(view.rows.some(row => row.status === 'running')).toBe(false)
+  expect(statusLine(view)).toBe('sindri ▶ 3/5 done · −8.8% of −15% · $1.42')
+})
+
+test('a lock left by a killed driver stops counting once it is past its age', () => {
+  // The fixture allows an experiment 1800 s; the lock is good for twice that.
+  const justInside = NOW_MS + (3600 - 60) * 1000
+  const past = NOW_MS + 3600 * 1000
+  expect(buildView(STATE_TEXT, LOG_TEXT, justInside, LOCK_TEXT)!.state).toBe('running')
+  expect(buildView(STATE_TEXT, LOG_TEXT, past, LOCK_TEXT)!.state).toBe('idle')
+  expect(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, '{}')!.state).toBe('idle')
+  expect(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, 'not json')!.state).toBe('idle')
+})
+
+test('times written with microseconds, as the backend writes them, are read', () => {
+  const micro = STATE_TEXT.replace('"2026-12-11T18:00:00Z"', '"2026-12-11T18:00:00.210879Z"')
+  expect(micro).not.toBe(STATE_TEXT)
+  expect(buildView(micro, LOG_TEXT, NOW_MS, LOCK_TEXT)!.elapsed_seconds).toBe(504)
 })

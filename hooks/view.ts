@@ -42,10 +42,40 @@ function parseState(text: string): any {
   }
 }
 
+// The backend writes times with microseconds; keep the three digits every
+// JavaScript engine reads.
+function parseTime(iso: unknown): number {
+  return Date.parse(String(iso).replace(/(\.\d{3})\d+/, '$1'))
+}
+
 function seconds(fromIso: unknown, nowMs: number): number {
-  const from = Date.parse(String(fromIso))
+  const from = parseTime(fromIso)
 
   return Number.isFinite(from) ? Math.max(0, Math.trunc((nowMs - from) / 1000)) : 0
+}
+
+// A lock is good for twice the time one experiment may take (core/lock.py).
+const STALE_AGE_MULTIPLIER = 2
+const DEFAULT_TIMEOUT_SECONDS = 1800
+
+// Whether a driver holds the run, by the lock's own rule: its age. A lock left
+// behind by a killed driver stops counting when another driver would take it.
+function isLockLive(lockText: string | undefined, state: any, nowMs: number): boolean {
+  if (lockText === undefined) return false
+  let startedAt: number
+  try {
+    startedAt = parseTime(JSON.parse(lockText).started_at)
+  } catch {
+    return false
+  }
+  if (!Number.isFinite(startedAt)) return false
+  const timeout = isNum(state.guardrails?.timeout_per_experiment_seconds)
+    ? state.guardrails.timeout_per_experiment_seconds
+    : DEFAULT_TIMEOUT_SECONDS
+  const age = (nowMs - startedAt) / 1000
+
+  // A negative age is a clock that stepped back: the holder is recent.
+  return age < STALE_AGE_MULTIPLIER * timeout
 }
 
 /** The run as a display needs it, or undefined when the state file is unreadable. */
@@ -53,10 +83,12 @@ export function buildView(
   stateText: string,
   logText: string,
   nowMs: number,
-  isLockHeld: boolean,
+  /** The text of the driver's lock file, or undefined when there is none. */
+  lockText: string | undefined,
 ): RunView | undefined {
   const state = parseState(stateText)
   if (state === undefined || !Array.isArray(state.pool)) return undefined
+  const isLockHeld = isLockLive(lockText, state, nowMs)
 
   const baseline: number = state.baseline.value
   const current: number = isNum(state.current_best) ? state.current_best : baseline
@@ -138,12 +170,9 @@ export function buildView(
     current,
     delta_pct: roundHalfUp(deltaPct, 2),
     progress: roundHalfUp(progress, 4),
-    state:
-      terminated !== undefined
-        ? 'finished'
-        : rows.some(row => row.status === 'running')
-          ? 'running'
-          : 'idle',
+    // The driver holds the lock from before an experiment until after it has
+    // re-measured and committed: held is running, with or without a row in flight.
+    state: terminated !== undefined ? 'finished' : isLockHeld ? 'running' : 'idle',
     reason: terminated !== undefined ? String(terminated.reason) : null,
     elapsed_seconds:
       terminated !== undefined
@@ -342,8 +371,10 @@ export function statusLine(view: RunView): string {
   }
   if (view.state === 'running') {
     const at = view.rows.findIndex(row => row.status === 'running') + 1
+    // Between experiments nothing is in flight: say how many are done.
+    const where = at > 0 ? `${at}/${total}` : `${total - view.pending}/${total} done`
 
-    return `sindri ▶ ${at}/${total} · ${change}${cost}`
+    return `sindri ▶ ${where} · ${change}${cost}`
   }
 
   return `sindri ⏸ ${total - view.pending}/${total} done · ${change}${cost}`

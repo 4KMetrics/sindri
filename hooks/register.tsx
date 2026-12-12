@@ -34,9 +34,10 @@ const RUN_SKILLS = /^(sindri:)?(forge|status)$/
 // Any call of the plugin's launcher may have changed the run.
 const LAUNCHER = /scripts\/forge\.sh/
 
-const FAST_MS = 2000 // an experiment is in flight
+const FAST_MS = 2000 // a driver is working the run
 const SLOW_MS = 15000 // a run exists and nothing is in flight
 const EAGER_MS = 90000 // how long to look fast after the launcher ran
+const GRACE_MS = 10000 // how long to look fast after a driver was last seen
 
 const EMPTY: RunState = { view: null, isHalting: false }
 const run = atom({ plugin: 'sindri', key: 'run' } as const, EMPTY, {
@@ -115,7 +116,7 @@ function announce($: EngineInterface, change: Change): void {
 async function look($: EngineInterface): Promise<RunState | undefined> {
   try {
     if (!(await $.fs.exists(STATE_PATH))) return EMPTY
-    const [stateText, hasLog, isLockHeld, isHalting, now] = await Promise.all([
+    const [stateText, hasLog, hasLock, isHalting, now] = await Promise.all([
       $.fs.read(STATE_PATH),
       $.fs.exists(LOG_PATH),
       $.fs.exists(LOCK_PATH),
@@ -123,7 +124,10 @@ async function look($: EngineInterface): Promise<RunState | undefined> {
       $.clock.now(),
     ])
     const logText = hasLog ? await $.fs.read(LOG_PATH) : ''
-    const view = buildView(stateText, logText, now, isLockHeld)
+    // The lock comes and goes between experiments: gone by the time it is
+    // read is the same as not there.
+    const lockText = hasLock ? await $.fs.read(LOCK_PATH).catch(() => undefined) : undefined
+    const view = buildView(stateText, logText, now, lockText)
 
     return view === undefined ? undefined : { view, isHalting }
   } catch {
@@ -172,7 +176,12 @@ async function refresh($: EngineInterface, isAsked = false): Promise<void> {
     }
     isShown = true
 
-    const isEager = (await $.clock.now()) < eagerUntil
+    const now = await $.clock.now()
+    // The driver lets the lock go for a moment between experiments. A look
+    // that lands there must not slow the pane down, so stay quick for a while
+    // after every sighting of a working driver.
+    if (view.state === 'running') eagerUntil = Math.max(eagerUntil, now + GRACE_MS)
+    const isEager = now < eagerUntil
     pace(
       $,
       view.state === 'finished'

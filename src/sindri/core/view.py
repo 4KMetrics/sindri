@@ -59,7 +59,7 @@ class RunView(BaseModel):
     delta_pct: float
     # Share of the target reached, clamped to 0..1.
     progress: float
-    # running: an experiment is in flight. idle: a run exists, nothing in flight.
+    # running: a driver is working the run. idle: a run exists, no driver has it.
     # finished: the run has its terminated record.
     state: Literal["running", "idle", "finished"]
     reason: str | None = None
@@ -155,7 +155,10 @@ def build_view(
         run_state: Literal["running", "idle", "finished"] = "finished"
         elapsed = terminated.wall_clock_seconds
     else:
-        run_state = "running" if any(r.status == "running" for r in rows) else "idle"
+        # The driver holds the lock from before an experiment until after it
+        # has re-measured and committed, so "held" is "running" even when no
+        # candidate is in flight.
+        run_state = "running" if lock_held else "idle"
         elapsed = max(0, int((now - state.started_at).total_seconds()))
 
     return RunView(

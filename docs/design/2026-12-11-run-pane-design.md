@@ -107,7 +107,7 @@ pane and the text status share one view of the run.
   raise a permission prompt. The cost is two implementations of one view; a shared fixture
   (`tests/fixtures/run_view/`) holds both to the same answer, and a pytest fails if the TypeScript
   test data is stale.
-- **Polling by timer, only while a run exists:** every 2 s while an experiment is in flight, every
+- **Polling by timer, only while a run exists:** every 2 s while a driver is working the run, every
   15 s when a run is paused, not at all when there is no run or it has finished. Any call of the
   launcher makes it look at once.
 - **The pane opens by itself once per run.** Closed, it stays closed until `/sindri:status`,

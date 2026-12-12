@@ -645,11 +645,23 @@ class TestStatus:
     ) -> None:
         import json
 
+        from datetime import datetime, timezone
+
+        from sindri.core.lock import acquire_lock
+
         current = self._copy_fixture(tmp_path)
-        (current / "RUNNING").write_text("{}")
+        acquire_lock(dir=current, max_age_seconds=60)
         view = json.loads(_run_cli("status", "--json", cwd=tmp_path).stdout)
         assert view["state"] == "running"
         assert [row["id"] for row in view["rows"] if row["status"] == "running"] == [4]
+
+        # A lock left behind by a killed driver, long past its age limit.
+        (current / "RUNNING").unlink()
+        acquire_lock(dir=current, max_age_seconds=60,
+                     now=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        view = json.loads(_run_cli("status", "--json", cwd=tmp_path).stdout)
+        assert view["state"] == "idle"
+        assert all(row["status"] != "running" for row in view["rows"])
 
     def test_json_with_no_run_is_null_and_still_exits_zero(self, tmp_path: Path) -> None:
         r = _run_cli("status", "--json", cwd=tmp_path)

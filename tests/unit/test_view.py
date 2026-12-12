@@ -65,6 +65,21 @@ class TestBuildView:
         assert all(r.running_seconds is None for r in v.rows)
         assert v.pending == 2
 
+    def test_between_experiments_a_live_driver_is_still_running(self) -> None:
+        """The driver holds its lock while it re-measures and commits, after the
+        experiment's result is logged. The run is not 'paused' then."""
+        from sindri.core.validators import JsonlExperiment
+
+        done = JsonlExperiment(
+            ts=NOW, run_id="r-fixture", id=4, candidate="Lazy-load the settings route",
+            reps_used=3, metric_before=1131500.0, metric_after=1131500.0, delta=0.0,
+            confidence_ratio=1.0, status="regressed",
+        )
+        v = _view(extra=(done,))
+        assert v.state == "running"
+        assert all(r.status != "running" for r in v.rows)
+        assert "  running · " in render_text(v)
+
     def test_a_terminated_run_is_finished_with_its_recorded_duration(self) -> None:
         v = _view(extra=(_terminated(),), now=NOW + timedelta(hours=5))
         assert (v.state, v.reason, v.elapsed_seconds) == ("finished", "pool_empty", 470)

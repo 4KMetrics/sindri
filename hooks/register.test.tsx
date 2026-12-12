@@ -120,7 +120,13 @@ function world(on: any, files: Record<string, string>, surfaces: string[] = ['te
   return { disk, seen, clock }
 }
 
-const LIVE = { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT, [LOCK]: '{}' }
+const HELD = JSON.stringify({
+  pid: 4242,
+  host: 'forge',
+  started_at: '2026-12-11T18:07:50.123456+00:00',
+  token: 't',
+})
+const LIVE = { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT, [LOCK]: HELD }
 
 async function start($: any, clock: { settle: () => Promise<void> }) {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -215,6 +221,28 @@ test('the clock keeps the pane current and a finished experiment is announced', 
   // Announced once: the next looks find nothing new.
   await clock.advance(30_000)
   expect(seen.toasts.length).toBe(1)
+})
+
+test('between experiments the pane keeps looking as often', async ($, on) => {
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  // Candidate 4 came back; the driver still holds the run while it commits.
+  disk.set(STATE, KEPT_STATE)
+  disk.set(LOG, KEPT_LOG)
+  await clock.advance(2_000)
+  expect(seen.status[seen.status.length - 1]).toBe('sindri ▶ 4/5 done · −8.8% of −15% · $1.92')
+
+  // The lock is let go and taken again between experiments. A look that lands
+  // in that gap must not slow the pane down.
+  disk.delete(LOCK)
+  await clock.advance(2_000)
+  disk.set(LOCK, HELD)
+  disk.set(LOG, DONE_LOG)
+  await clock.advance(2_000)
+  expect(seen.status[seen.status.length - 1]).toBe(
+    'sindri ✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
+  )
 })
 
 test('the end of a run is announced, notified, and stops the timer', async ($, on) => {
