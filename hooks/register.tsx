@@ -20,6 +20,7 @@ import {
   STATE_PATH,
   buildView,
   changes,
+  CARD_COLUMNS,
   lineWidth,
   paneLines,
   statusLine,
@@ -286,6 +287,7 @@ export const register: Register = (on, options) => {
       good: 'success',
       bad: 'error',
       active: 'claude',
+      brand: 'claude',
     }
     const span = (part: Span) => {
       if (part.isBadge) {
@@ -296,6 +298,7 @@ export const register: Register = (on, options) => {
         )
       }
       if (part.tone === 'strong') return <Text bold>{part.text}</Text>
+      if (part.tone === 'brand') return <Text bold color="claude">{part.text}</Text>
       if (part.tone === 'dim') return <Text dimColor>{part.text}</Text>
 
       return <Text color={COLOR[part.tone]}>{part.text}</Text>
@@ -322,12 +325,19 @@ export const register: Register = (on, options) => {
     }
     // A terminal counts in cells, so the pane can be held to the width the
     // layout was fitted to; elsewhere the surface's own width stands.
+    const card = lines.filter(line => line.isCard)
+    const rest = lines.filter(line => !line.isCard)
     const width =
-      e.surface === 'terminal' ? Math.max(...lines.map(lineWidth), 24) + 2 : undefined
+      e.surface === 'terminal'
+        ? Math.max(...lines.map(line => lineWidth(line) + (line.isCard ? CARD_COLUMNS : 0)), 24) + 2
+        : undefined
 
     return (
       <Box flexDirection="column" paddingX={1} width={width}>
-        {lines.map(draw)}
+        <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1} width="100%">
+          {card.map(draw)}
+        </Box>
+        {rest.map(draw)}
         <Box flexDirection="row" gap={1} marginTop={1}>
           {view.state !== 'finished' && !isHalting && (
             <Button key="stop" onPress={() => stop($)}>

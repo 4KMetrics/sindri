@@ -267,7 +267,7 @@ export function outcome(row: ViewRow): string {
 
 // ---- what the pane, the status line and the toasts say ----
 
-export type Tone = 'plain' | 'dim' | 'good' | 'bad' | 'active' | 'strong'
+export type Tone = 'plain' | 'dim' | 'good' | 'bad' | 'active' | 'strong' | 'brand'
 
 /** A run of text in one tone. A badge is drawn as a filled label. */
 export type Span = { text: string; tone: Tone; isBadge?: true }
@@ -277,10 +277,18 @@ export type Span = { text: string; tone: Tone; isBadge?: true }
  * right part, pushed to the two edges; a bar is the surface's own progress
  * bar, which takes two rows (its label, then the bar).
  */
-export type Line =
+export type Line = (
   | { kind: 'text'; key: string; left: Span[]; right: Span[] }
   | { kind: 'bar'; key: string; label: string; figure: string; value: number; tone: Tone }
   | { kind: 'gap'; key: string }
+) & {
+  /** Drawn inside the card at the top: a rounded frame with a cell of padding. */
+  isCard?: true
+}
+
+/** What the card's frame and padding take: cells across, rows down. */
+export const CARD_COLUMNS = 4
+export const CARD_ROWS = 2
 
 function clip(text: string, width: number): string {
   const chars = Array.from(text)
@@ -402,33 +410,39 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
   const width = Math.max(24, Math.min(columns, MAX_WIDTH))
   const figure = `${signedPct(view.delta_pct)} of ${target(view)}`
   const measure = `${num(view.baseline)} → ${num(view.current)} ${view.metric}`
+  // The card: the name, the goal, the bar and the counts, in a rounded frame.
+  const inner = width - CARD_COLUMNS
   const top: Line[] = [
-    ...fit('goal', [{ text: clip(view.goal, width), tone: 'strong' }], badge(view), width),
+    ...fit('title', [{ text: 'Sindri', tone: 'brand' }], badge(view), inner),
+    { kind: 'text', key: 'goal', left: [{ text: clip(view.goal, inner), tone: 'strong' }], right: [] },
     {
       kind: 'bar',
       key: 'bar',
-      label: clip(measure, Math.max(8, width - Array.from(figure).length - 1)),
+      label: clip(measure, Math.max(4, inner - Array.from(figure).length - 1)),
       figure,
       value: view.progress,
       tone: 'good',
     },
-    ...counts(view, width),
+    ...counts(view, inner),
   ]
-  const used = (lines: Line[]) => lines.reduce((n, line) => n + lineRows(line), 0)
+  const used = (lines: Line[]) =>
+    lines.reduce((n, line) => n + lineRows(line), 0) +
+    (lines.some(line => line.isCard) ? CARD_ROWS : 0)
   const BUTTONS = 2 // a blank row and the row of buttons
   // The blank rows go first when the pane is short.
-  const isAiry = rows - used(top) - BUTTONS - 3 >= Math.min(view.rows.length, 6)
+  const isAiry = rows - used(top) - CARD_ROWS - BUTTONS - 3 >= Math.min(view.rows.length, 6)
   const at = top.findIndex(line => line.kind === 'bar')
-  const head: Line[] = isAiry
+  const stacked: Line[] = isAiry
     ? [
         ...top.slice(0, at),
         { kind: 'gap', key: 'gap-top' },
         top[at]!,
         { kind: 'gap', key: 'gap-bar' },
         ...top.slice(at + 1),
-        { kind: 'gap', key: 'gap-rows' },
       ]
     : top
+  const card = stacked.map((line): Line => ({ ...line, isCard: true }))
+  const head: Line[] = isAiry ? [...card, { kind: 'gap', key: 'gap-rows' }] : card
 
   const room = Math.max(3, rows - used(head) - BUTTONS)
   const idWidth = Math.max(...view.rows.map(row => String(row.id).length), 1)

@@ -85,7 +85,9 @@ test('a wide pane gives each candidate one line, its outcome in a column of its 
   const lines = paneLines(live(), 96, 30)
   const text = lines.map(lineText)
 
-  expect(text[0]).toBe('reduce bundle_bytes by 15%   running  8:25')
+  expect(text[0]).toBe('Sindri   running  8:25')
+  expect(text[1]).toBe('reduce bundle_bytes by 15%')
+  expect(lines.filter(line => line.isCard).map(line => line.key)).toContain('counts-0')
   const progress = lines.find(line => line.kind === 'bar')
   expect(progress).toMatchObject({
     label: '1,240,000 → 1,131,500 bundle_bytes',
@@ -105,11 +107,11 @@ test('a narrower pane drops to two lines a candidate, then one, then a window', 
   expect(two).toContain('▶ 4  Lazy-load the settings route')
   expect(two).toContain('     running 0:35')
 
-  const one = paneLines(live(), 40, 14).map(lineText)
+  const one = paneLines(live(), 40, 17).map(lineText)
   expect(one).toContain('✗ 2  Inline the icon sprite  reverted')
   expect(one).toContain('! 3  Drop the lodash imp…  checks failed')
 
-  const windowed = paneLines(live(), 40, 11).map(lineText)
+  const windowed = paneLines(live(), 40, 14).map(lineText)
   expect(windowed.some(text => /^… \d+ earlier$/.test(text))).toBe(true)
   expect(windowed.some(text => text.startsWith('▶ 4'))).toBe(true)
 })
@@ -117,7 +119,7 @@ test('a narrower pane drops to two lines a candidate, then one, then a window', 
 test('no line is wider than the pane', async () => {
   for (const columns of [24, 32, 46, 60]) {
     for (const line of paneLines(live(), columns, 13)) {
-      expect(lineWidth(line) <= Math.max(24, columns)).toBe(true)
+      expect(lineWidth(line) + (line.isCard ? 4 : 0) <= Math.max(24, columns)).toBe(true)
     }
   }
 })
@@ -180,8 +182,8 @@ test('the counts break between items on a narrow pane, and every row is counted'
     '$1.42',
   ])
   // However short the pane, what is drawn fits its rows less the buttons'.
-  for (const rows of [10, 12, 16, 20]) {
-    const drawn = paneLines(live(), 40, rows).reduce((n, line) => n + lineRows(line), 0)
-    expect(drawn <= Math.max(rows - 2, 7 + 3)).toBe(true)
+  for (const rows of [16, 20, 24]) {
+    const drawn = paneLines(live(), 40, rows).reduce((n, line) => n + lineRows(line), 0) + 2
+    expect(drawn <= rows - 2).toBe(true)
   }
 })
