@@ -127,3 +127,31 @@ def test_runs_backend_against_local_source():
     r = _run(["--version"], env={"SINDRI_FORGE_SOURCE": str(REPO_ROOT)})
     assert r.returncode == 0
     assert "sindri" in r.stdout.lower()
+
+
+@pytest.mark.e2e
+def test_local_source_edits_take_effect_immediately(tmp_path):
+    """SINDRI_FORGE_SOURCE=<checkout> exists to test backend edits. uvx caches the
+    tool environment per version, so it kept serving the FIRST build of a checkout
+    and later edits silently never ran. A local directory must run live."""
+    if shutil.which("uv") is None:
+        pytest.skip("uv not installed")
+    source = tmp_path / "checkout"
+    source.mkdir()
+    shutil.copytree(REPO_ROOT / "src", source / "src")
+    for name in ("pyproject.toml", "README.md"):
+        shutil.copy(REPO_ROOT / name, source / name)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    env = {"SINDRI_FORGE_SOURCE": str(source)}
+
+    first = _run(["status"], env=env, cwd=workdir)
+    assert first.returncode == 0, first.stderr
+    assert "no active run" in first.stdout
+
+    cli = source / "src" / "sindri" / "cli.py"
+    cli.write_text(cli.read_text().replace("sindri: no active run", "sindri: EDITED-MARKER no active run"))
+
+    second = _run(["status"], env=env, cwd=workdir)
+    assert second.returncode == 0, second.stderr
+    assert "EDITED-MARKER" in second.stdout, "the launcher served a stale build of the local source"
