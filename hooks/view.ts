@@ -238,6 +238,20 @@ function target(view: RunView): string {
   return signedPct(view.direction === 'reduce' ? -view.target_pct : view.target_pct)
 }
 
+/**
+ * What the pane shows beside a candidate. The mark and the colour already say
+ * kept or reverted, so the words give way to how far the metric moved.
+ */
+export function paneOutcome(row: ViewRow): string {
+  if (row.status !== 'kept' && row.status !== 'reverted') return outcome(row)
+  if (row.before === null || row.after === null) return row.status
+  const moved = row.before ? ((row.after - row.before) / row.before) * 100 : 0
+  const parts = [`${num(row.before)} → ${num(row.after)}`, signedPct(roundHalfUp(moved, 2)).padStart(6)]
+  if (row.cost_usd !== null) parts.push(`$${row.cost_usd.toFixed(2)}`)
+
+  return parts.join('   ')
+}
+
 export function outcome(row: ViewRow): string {
   if (row.status === 'running') return `running ${clock(row.running_seconds ?? 0)}`
   if (row.status === 'pending') return ''
@@ -404,11 +418,14 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
   const BUTTONS = 2 // a blank row and the row of buttons
   // The blank rows go first when the pane is short.
   const isAiry = rows - used(top) - BUTTONS - 3 >= Math.min(view.rows.length, 6)
+  const at = top.findIndex(line => line.kind === 'bar')
   const head: Line[] = isAiry
     ? [
-        ...top.slice(0, top.findIndex(line => line.kind === 'bar')),
+        ...top.slice(0, at),
         { kind: 'gap', key: 'gap-top' },
-        ...top.slice(top.findIndex(line => line.kind === 'bar')),
+        top[at]!,
+        { kind: 'gap', key: 'gap-bar' },
+        ...top.slice(at + 1),
         { kind: 'gap', key: 'gap-rows' },
       ]
     : top
@@ -421,7 +438,7 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
   ]
   const leadWidth = idWidth + 4
   const tail = (row: ViewRow): Span[] => {
-    const what = outcome(row)
+    const what = paneOutcome(row)
 
     return what === '' ? [] : [{ text: what, tone: TONE[row.status] }]
   }
@@ -429,11 +446,11 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
   // Wide enough, the outcomes line up in a column of their own after the
   // longest name, so the rows read as a table.
   const nameWidth = Math.max(...view.rows.map(row => Array.from(row.name).length), 1)
-  const outcomeWidth = Math.max(...view.rows.map(row => Array.from(outcome(row)).length), 0)
+  const outcomeWidth = Math.max(...view.rows.map(row => Array.from(paneOutcome(row)).length), 0)
   const isWide =
     view.rows.length <= room && leadWidth + nameWidth + 2 + outcomeWidth <= width
   const isTwoLine =
-    !isWide && view.rows.reduce((n, row) => n + (outcome(row) === '' ? 1 : 2), 0) <= room
+    !isWide && view.rows.reduce((n, row) => n + (paneOutcome(row) === '' ? 1 : 2), 0) <= room
 
   let shown = view.rows
   let before = 0
@@ -481,7 +498,7 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
         left: [...lead(row), name(width - leadWidth)],
         right: [],
       })
-      const what = outcome(row)
+      const what = paneOutcome(row)
       if (what !== '') {
         body.push({
           kind: 'text',
@@ -501,7 +518,7 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
         row.status === 'pending'
           ? ''
           : row.status === 'running'
-            ? outcome(row)
+            ? paneOutcome(row)
             : row.status === 'check_failed'
               ? 'checks failed'
               : row.status

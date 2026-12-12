@@ -95,7 +95,7 @@ test('a wide pane gives each candidate one line, its outcome in a column of its 
   expect(text).toContain('✔ 1 kept   ✗ 1 reverted   ! 1 errored   · 2 pending  $1.42')
   const first = text.find(line => line.startsWith('✔ 1  '))!
   const fourth = text.find(line => line.startsWith('▶ 4  '))!
-  expect(first).toBe('✔ 1  Replace moment with date-fns   1,240,000 → 1,131,500 · kept · $0.62')
+  expect(first).toBe('✔ 1  Replace moment with date-fns   1,240,000 → 1,131,500    −8.8%   $0.62')
   expect(fourth.indexOf('running 0:35')).toBe(first.indexOf('1,240,000'))
   expect(text[text.length - 1]).toBe('· 5  Tree-shake the charts package')
 })
