@@ -615,6 +615,54 @@ class TestStatus:
         assert "no active run" in r.stdout
         assert "Traceback" not in r.stderr
 
+    def _copy_fixture(self, tmp_path: Path) -> Path:
+        import shutil
+
+        fixture = Path(__file__).resolve().parents[1] / "fixtures" / "run_view"
+        current = tmp_path / ".sindri" / "current"
+        current.mkdir(parents=True)
+        for name in ("sindri.md", "sindri.jsonl"):
+            shutil.copy(fixture / name, current / name)
+        return current
+
+    def test_json_is_the_picture_the_text_is_drawn_from(self, tmp_path: Path) -> None:
+        import json
+
+        self._copy_fixture(tmp_path)
+        r = _run_cli("status", "--json", cwd=tmp_path)
+        assert r.returncode == 0, r.stderr
+        view = json.loads(r.stdout)
+        # No lock file: the driver is not running, so nothing is in flight.
+        assert view["state"] == "idle"
+        assert (view["kept"], view["reverted"], view["errored"], view["pending"]) == (1, 1, 1, 2)
+        assert view["cost_usd"] == 1.42
+        assert [row["status"] for row in view["rows"]] == [
+            "kept", "reverted", "check_failed", "pending", "pending",
+        ]
+
+    def test_json_shows_the_experiment_in_flight_while_the_lock_is_held(
+        self, tmp_path: Path
+    ) -> None:
+        import json
+
+        current = self._copy_fixture(tmp_path)
+        (current / "RUNNING").write_text("{}")
+        view = json.loads(_run_cli("status", "--json", cwd=tmp_path).stdout)
+        assert view["state"] == "running"
+        assert [row["id"] for row in view["rows"] if row["status"] == "running"] == [4]
+
+    def test_json_with_no_run_is_null_and_still_exits_zero(self, tmp_path: Path) -> None:
+        r = _run_cli("status", "--json", cwd=tmp_path)
+        assert r.returncode == 0, r.stderr
+        assert r.stdout.strip() == "null"
+
+    def test_text_lists_every_candidate(self, tmp_path: Path) -> None:
+        self._copy_fixture(tmp_path)
+        out = _run_cli("status", cwd=tmp_path).stdout
+        assert "1,240,000 → 1,131,500 bundle_bytes" in out
+        assert "✔  1  Replace moment with date-fns" in out
+        assert "·  5  Tree-shake the charts package" in out
+
 
 class TestInit:
     def test_init_creates_state_from_goal(self, tmp_path: Path) -> None:

@@ -456,42 +456,36 @@ def _handle_archive(args: argparse.Namespace) -> int:
 
 
 def _add_status(sub: argparse._SubParsersAction) -> None:
-    sub.add_parser("status", help="human-readable summary of current run")
+    p = sub.add_parser("status", help="human-readable summary of current run")
+    p.add_argument(
+        "--json", action="store_true",
+        help="print the run as one JSON object (the same picture the text is drawn from)",
+    )
 
 
 @_register("status")
 def _handle_status(args: argparse.Namespace) -> int:
-    from sindri.core.state import StateIOError, read_state
+    from datetime import datetime, timezone
 
+    from sindri.core.lock import LOCK_FILENAME
+    from sindri.core.state import StateIOError, read_jsonl, read_state
+    from sindri.core.view import build_view, render_text
+
+    current = Path(".sindri/current")
     try:
         state = read_state()
     except StateIOError:
-        print("sindri: no active run (.sindri/current/ not found)")
+        # Inspection command: no run is a normal answer, not an error — in both forms.
+        print("null" if args.json else "sindri: no active run (.sindri/current/ not found)")
         return 0
 
-    kept = sum(1 for c in state.pool if c.status == "kept")
-    reverted = sum(1 for c in state.pool if c.status == "reverted")
-    pending = sum(1 for c in state.pool if c.status == "pending")
-    dead = sum(1 for c in state.pool if c.status in {"errored", "check_failed"})
-
-    current = state.current_best if state.current_best is not None else state.baseline.value
-    delta_pct = ((current - state.baseline.value) / state.baseline.value) * 100
-
-    print(
-        f"sindri: {state.goal.direction} {state.goal.metric_name} by "
-        f"{state.goal.target_pct}%"
+    view = build_view(
+        state,
+        read_jsonl(current / "sindri.jsonl"),
+        now=datetime.now(tz=timezone.utc),
+        lock_held=(current / LOCK_FILENAME).exists(),
     )
-    print(f"  branch:    {state.branch}")
-    print(f"  mode:      {state.mode}")
-    print(
-        f"  baseline:  {state.baseline.value:,.0f} "
-        f"(σ {state.baseline.noise_floor:,.2f})"
-    )
-    print(f"  current:   {current:,.0f} ({delta_pct:+.2f}%)")
-    print(
-        f"  pool:      {len(state.pool)} total · {kept} kept · {reverted} reverted "
-        f"· {dead} dead · {pending} pending"
-    )
+    print(view.model_dump_json() if args.json else render_text(view))
     return 0
 
 
