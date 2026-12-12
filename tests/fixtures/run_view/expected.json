@@ -1,4 +1,5 @@
 {
+  "run_id": "r-fixture",
   "goal": "reduce bundle_bytes by 15%",
   "metric": "bundle_bytes",
   "direction": "reduce",

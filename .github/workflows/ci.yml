@@ -69,3 +69,8 @@ jobs:
 
       - name: Validate plugin + marketplace manifests
         run: claude plugin validate .
+
+      # The run pane (hooks/register.tsx) is code that loads inside Claude Code.
+      # Its tests run against the engine itself: no session, no model, no login.
+      - name: Test the run pane
+        run: claude plugin test .

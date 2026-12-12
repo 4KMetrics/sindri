@@ -331,3 +331,62 @@ class TestPlatformConformance:
             text = (REPO_ROOT / doc).read_text()
             assert "install-plugin.sh" not in text, f"{doc} still points at the removed installer"
             assert "--plugin-dir" in text, f"{doc} must document `claude --plugin-dir`"
+
+
+class TestRunPane:
+    """The live run pane (hooks/register.tsx). Its behaviour is tested by
+    `claude plugin test .` (hooks/*.test.ts*, run in CI); these guard what the
+    plugin promises about it from the outside."""
+
+    MODULE = REPO_ROOT / "hooks" / "register.tsx"
+    VIEW = REPO_ROOT / "hooks" / "view.ts"
+
+    def _manifest(self) -> dict:
+        return json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text())
+
+    def test_hooks_json_names_a_module_that_exists(self) -> None:
+        hooks = json.loads((REPO_ROOT / "hooks" / "hooks.json").read_text())
+        assert hooks == {"modules": ["./register.tsx"]}
+        assert self.MODULE.is_file()
+
+    def test_manifest_names_the_state_contract(self) -> None:
+        types = self._manifest()["types"]
+        assert (REPO_ROOT / types).is_file()
+
+    def test_manifest_states_the_oldest_claude_code_it_runs_on(self) -> None:
+        # The pane needs mods (2.1.287). Without this, an older Claude Code
+        # installs a plugin whose pane silently never appears.
+        assert self._manifest()["engines"] == {"claude-code": ">=2.1.287"}
+
+    def test_every_option_has_a_title_and_a_description(self) -> None:
+        options = self._manifest()["userConfig"]
+        assert "auto_open_pane" in options
+        for name, spec in options.items():
+            assert spec.get("title") and spec.get("description"), name
+            assert spec.get("type") in {"string", "number", "boolean", "directory", "file"}, name
+
+    def test_the_pane_reads_the_same_files_the_backend_writes(self) -> None:
+        from sindri.core.lock import LOCK_FILENAME
+
+        view = self.VIEW.read_text(encoding="utf-8")
+        assert "export const CURRENT = '.sindri/current'" in view
+        for name in ("sindri.md", "sindri.jsonl", LOCK_FILENAME, "HALT"):
+            assert f"`${{CURRENT}}/{name}`" in view, name
+
+    def test_the_only_thing_the_pane_writes_is_the_stop_file(self) -> None:
+        """`.sindri/current/` is the driver's protected state: any other write
+        there during an experiment aborts the run as tampering."""
+        source = self.MODULE.read_text(encoding="utf-8") + self.VIEW.read_text(encoding="utf-8")
+        assert re.findall(r"\$\.fs\.write\(([^,)]*)", source) == ["HALT_PATH"]
+        for call in ("$.fs.remove", "$.fs.rename", "$.fs.copy", "$.process.", "$.http."):
+            assert call not in source, f"the pane must not call {call}"
+
+    def test_the_pane_sends_no_names_to_telemetry(self) -> None:
+        """Run events go to the user's own collector. They carry numbers and
+        status words; candidate names, goals and branches stay on the machine."""
+        source = self.MODULE.read_text(encoding="utf-8")
+        blocks = re.findall(r"attributes: \{(.*?)\n\s*\},\n\s*\}\)", source, flags=re.S)
+        assert len(blocks) == 2
+        for block in blocks:
+            for leaked in ("name", "goal", "branch", "metric:", "files"):
+                assert leaked not in block, f"telemetry attributes mention {leaked!r}"

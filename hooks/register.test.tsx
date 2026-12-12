@@ -1,0 +1,312 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { LOG_TEXT, NOW, STATE_TEXT } from './testdata'
+
+const NOW_MS = Date.parse(NOW)
+const STATE = '.sindri/current/sindri.md'
+const LOG = '.sindri/current/sindri.jsonl'
+const LOCK = '.sindri/current/RUNNING'
+const HALT = '.sindri/current/HALT'
+
+const PANE = {
+  plugin: 'sindri',
+  component: 'Pane',
+  requestId: 'sindri-run',
+  props: {
+    title: 'Sindri run',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 30 },
+    view: {},
+  },
+} as const
+
+// Candidate 4 came back kept: what the driver writes when an experiment ends.
+const KEPT_STATE = STATE_TEXT.replace(
+  '"expected_impact_pct": -5.0, "status": "pending"',
+  '"expected_impact_pct": -5.0, "status": "kept"',
+)
+const KEPT_LOG =
+  LOG_TEXT +
+  [
+    {
+      ts: '2026-12-11T18:09:00Z',
+      type: 'event',
+      event: 'candidate_returned',
+      details: { candidate_id: 4, cost_usd: 0.5, num_turns: 8 },
+    },
+    {
+      ts: '2026-12-11T18:09:05Z',
+      type: 'experiment',
+      id: 4,
+      candidate: 'Lazy-load the settings route',
+      metric_before: 1131500,
+      metric_after: 1080000,
+      status: 'improved',
+    },
+  ]
+    .map(rec => `${JSON.stringify(rec)}\n`)
+    .join('')
+const DONE_LOG = `${KEPT_LOG}${JSON.stringify({
+  ts: '2026-12-11T18:09:10Z',
+  type: 'terminated',
+  reason: 'halted_by_user',
+  wall_clock_seconds: 550,
+})}\n`
+
+// The world beneath the plugin: a few files, a clock, and a record of what the
+// plugin asked the engine to show or send.
+function world(on: any, files: Record<string, string>, surfaces: string[] = ['terminal']) {
+  const disk = new Map(Object.entries(files))
+  const seen = {
+    status: [] as (string | undefined)[],
+    toasts: [] as string[],
+    opened: [] as string[],
+    closed: [] as string[],
+    notified: [] as string[],
+    telemetry: [] as any[],
+  }
+  const clock = mock.clock(on, { now: NOW_MS })
+  // The engine hands a hook the path resolved against the working directory.
+  const at = (path: string) => path.replace(/^.*\.sindri\//, '.sindri/')
+  on('fs.exists', (_: unknown, e: any) => ({ value: disk.has(at(e.path)) }))
+  on('fs.read', (_: unknown, e: any) => {
+    if (!disk.has(at(e.path))) throw new Error(`ENOENT ${e.path}`)
+
+    return { value: disk.get(at(e.path)) }
+  })
+  on('fs.write', (_: unknown, e: any) => {
+    disk.set(at(e.path), e.text)
+
+    return { value: undefined }
+  })
+  on('ui.status', (_: unknown, e: any) => {
+    seen.status.push(e.text)
+
+    return { value: undefined }
+  })
+  on('ui.toast', (_: unknown, e: any) => {
+    seen.toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  on('ui.open', (_: unknown, e: any) => {
+    seen.opened.push(e.id)
+
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', (_: unknown, e: any) => {
+    seen.closed.push(e.id)
+
+    return { value: undefined }
+  })
+  on('ui.notify', (_: unknown, e: any) => {
+    seen.notified.push(e.text)
+
+    return { value: { isSent: true, channel: 'test' } }
+  })
+  on('telemetry.log', (_: unknown, e: any) => {
+    seen.telemetry.push(e)
+
+    return { value: undefined }
+  })
+  on('session.surfaces', () => ({ value: surfaces }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('tool.call', () => ({ result: {} }))
+  on('command.run', () => ({ text: 'status text' }))
+
+  return { disk, seen, clock }
+}
+
+const LIVE = { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT, [LOCK]: '{}' }
+
+async function start($: any, clock: { settle: () => Promise<void> }) {
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+}
+
+test('a run in flight: status line, pane opened, pane drawn', async ($, on) => {
+  const { seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+  expect(seen.opened).toEqual(['sindri-run'])
+  expect(seen.toasts).toEqual([]) // nothing is news on the first look
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /bundle_bytes by/ }))?.text).toBe(
+    'reduce bundle_bytes by 15%',
+  )
+  expect((await ui.find({ type: 'Text', text: /^▶ 4/ }))?.text).toBe(
+    '▶ 4 Lazy-load the settings route',
+  )
+  expect((await ui.find({ type: 'Text', text: /running 0:/ }))?.text).toBe('    running 0:35')
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the pane draws on every surface that has panes', async ($, on) => {
+  const { clock } = world(on, LIVE)
+  await start($, clock)
+
+  for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /1,240,000 → 1,131,500/ })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('no run: one look, nothing shown, no timer', async ($, on) => {
+  const { seen, clock } = world(on, {})
+  await start($, clock)
+  await clock.advance(120_000)
+
+  expect(seen.opened).toEqual([])
+  expect(seen.status).toEqual([undefined])
+  expect(seen.toasts).toEqual([])
+})
+
+test('a headless run has nowhere to draw: the status is kept, no pane is asked for', async ($, on) => {
+  const { seen, clock } = world(on, LIVE, [])
+  await start($, clock)
+  await $.command.run({ command: 'sindri:status', args: '' } as any)
+
+  expect(seen.opened).toEqual([])
+  expect(seen.status[0]).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
+})
+
+test('a paused run shows its status line and does not open the pane', async ($, on) => {
+  const { seen, clock } = world(on, { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT })
+  await start($, clock)
+
+  expect(seen.status).toEqual(['sindri ⏸ 3/5 done · −8.8% of −15% · $1.42'])
+  expect(seen.opened).toEqual([])
+})
+
+test('the clock keeps the pane current and a finished experiment is announced', async ($, on) => {
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  disk.set(STATE, KEPT_STATE)
+  disk.set(LOG, KEPT_LOG)
+  disk.delete(LOCK)
+  await clock.advance(2_000)
+
+  expect(seen.toasts).toEqual([
+    'kept: Lazy-load the settings route · 1,131,500 → 1,080,000',
+  ])
+  expect(seen.status[seen.status.length - 1]).toBe('sindri ⏸ 4/5 done · −8.8% of −15% · $1.92')
+  // What leaves for the user's collector: numbers and short status words, no names.
+  expect(seen.telemetry.length).toBe(1)
+  expect(seen.telemetry[0].attributes).toMatchObject({
+    plugin_event_name: 'experiment_finished',
+    'plugin_attr.candidate_id': 4,
+    'plugin_attr.status': 'kept',
+    'plugin_attr.result': 'improved',
+    'plugin_attr.metric_before': 1131500,
+    'plugin_attr.metric_after': 1080000,
+    'plugin_attr.cost_usd': 0.5,
+    'plugin_attr.turns': 8,
+  })
+  expect(JSON.stringify(seen.telemetry)).not.toContain('Lazy-load')
+
+  // Announced once: the next looks find nothing new.
+  await clock.advance(30_000)
+  expect(seen.toasts.length).toBe(1)
+})
+
+test('the end of a run is announced, notified, and stops the timer', async ($, on) => {
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  disk.set(STATE, KEPT_STATE)
+  disk.set(LOG, DONE_LOG)
+  disk.delete(LOCK)
+  await clock.advance(2_000)
+
+  expect(seen.toasts[seen.toasts.length - 1]).toBe(
+    'run finished (halted_by_user): −8.8% of −15%, 2 kept',
+  )
+  expect(seen.notified).toEqual(['run finished (halted_by_user): −8.8% of −15%, 2 kept'])
+  expect(seen.telemetry.map(e => e.attributes.plugin_event_name)).toEqual([
+    'experiment_finished',
+    'run_finished',
+  ])
+  expect(seen.telemetry[1].attributes).toMatchObject({
+    'plugin_attr.reason': 'halted_by_user',
+    'plugin_attr.kept': 2,
+    'plugin_attr.cost_usd': 1.92,
+    'plugin_attr.elapsed_seconds': 550,
+  })
+  expect(seen.status[seen.status.length - 1]).toBe(
+    'sindri ✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
+  )
+
+  const looks = seen.status.length
+  await clock.advance(120_000)
+  expect(seen.status.length).toBe(looks)
+})
+
+test('Stop writes the same file /sindri:stop writes, and says so', async ($, on) => {
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+
+  expect(disk.has(HALT)).toBe(true)
+  expect(seen.toasts[0]).toMatch(/^halt signal sent/)
+  expect(await ui.find({ type: 'Button', key: 'stop' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /stop requested/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('running /sindri:status seats the pane and still prints the status', async ($, on) => {
+  const { seen, clock } = world(on, { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT })
+  await start($, clock)
+  expect(seen.opened).toEqual([])
+
+  // The engine stamps `origin` and `presentation` itself; a test names the rest.
+  const ran = await $.command.run({ command: 'sindri:status', args: '' } as any)
+
+  expect(seen.opened).toEqual(['sindri-run'])
+  expect(ran.text).toBe('status text')
+})
+
+test('the launcher running makes the pane look again at once', async ($, on) => {
+  const { disk, seen, clock } = world(on, {})
+  await start($, clock)
+
+  for (const [path, text] of Object.entries(LIVE)) disk.set(path, text)
+  await $.tool.call({ tool: 'Bash', command: '"/x/scripts/forge.sh" run' })
+  await clock.settle()
+
+  expect(seen.opened).toEqual(['sindri-run'])
+  expect(seen.status[seen.status.length - 1]).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
+})
+
+test(
+  'with auto_open_pane off the pane waits to be asked for',
+  { options: { auto_open_pane: false } },
+  async ($, on) => {
+    const { seen, clock } = world(on, LIVE)
+    await start($, clock)
+
+    expect(seen.opened).toEqual([])
+    expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+  },
+)
+
+test('a state file caught mid-write keeps what was shown', async ($, on) => {
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+
+  disk.set(STATE, '---\n{"goal": ')
+  await clock.advance(2_000)
+
+  expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /bundle_bytes by/ })).toBeDefined()
+  await ui.unmount()
+})

@@ -46,6 +46,8 @@ class ViewRow(BaseModel):
 class RunView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # Tells one run from the next, so a display never compares across runs.
+    run_id: str
     goal: str
     metric: str
     direction: Literal["reduce", "increase"]
@@ -157,6 +159,7 @@ def build_view(
         elapsed = max(0, int((now - state.started_at).total_seconds()))
 
     return RunView(
+        run_id=state.run_id,
         goal=(
             f"{state.goal.direction} {state.goal.metric_name} by "
             f"{signed_pct(state.goal.target_pct)[1:]}"
