@@ -30,18 +30,22 @@ const PANE = 'sindri-run'
 const TITLE = 'Sindri run'
 // The slash commands after which the person expects to see the run.
 const RUN_COMMANDS = /^sindri:(forge|status|loop)$/
-const RUN_SKILLS = /^(sindri:)?(forge|status)$/
-// Any call of the plugin's launcher may have changed the run.
-const LAUNCHER = /scripts\/forge\.sh/
+// Claude names a plugin's skill in full. A bare `status` is someone else's.
+const RUN_SKILLS = /^sindri:(forge|status)$/
+// A shell command that may have changed the run: the plugin's launcher, or
+// anything naming the run's folder (`/sindri:clear` removes it with `rm`).
+const TOUCHES_RUN = /scripts\/forge\.sh|\.sindri\//
 
 const FAST_MS = 2000 // a driver is working the run
-const SLOW_MS = 15000 // a run exists and nothing is in flight
+const SLOW_MS = 15000 // a run exists and no driver has it (paused or finished)
 const EAGER_MS = 90000 // how long to look fast after the launcher ran
 const GRACE_MS = 10000 // how long to look fast after a driver was last seen
 
-const EMPTY: RunState = { view: null, isHalting: false }
+const EMPTY: RunState = { view: null, isHalting: false, openedFor: null }
+// Session state: it outlives a reload of this module, so a pane the person
+// closed is not opened again by an update of the plugin.
 const run = atom({ plugin: 'sindri', key: 'run' } as const, EMPTY, {
-  shape: 'run-2',
+  shape: 'run-3',
 })
 
 // What the module remembers between hooks. It starts over at a reload, which
@@ -51,9 +55,13 @@ let timer: Timer | undefined
 let period = 0
 let eagerUntil = 0
 let looking: Promise<void> | undefined // the look in flight, if any
-// The run the pane was last opened for. It opens by itself once a run: closed,
-// it stays closed until the person asks for it.
-let openedFor: string | undefined
+let shownStatus: string | undefined | null = null // null: nothing sent yet
+
+function say($: EngineInterface, text: string | undefined): void {
+  if (text === shownStatus) return
+  shownStatus = text
+  $.ui.status(text)
+}
 
 function pace($: EngineInterface, ms: number): void {
   if (ms === period) return
@@ -112,7 +120,9 @@ function announce($: EngineInterface, change: Change): void {
 
 // Reads the run. `undefined`: could not tell (a file mid-write), keep what is
 // shown. `{ view: null }`: there is no run.
-async function look($: EngineInterface): Promise<RunState | undefined> {
+async function look(
+  $: EngineInterface,
+): Promise<Pick<RunState, 'view' | 'isHalting'> | undefined> {
   try {
     if (!(await $.fs.exists(STATE_PATH))) return EMPTY
     const [stateText, hasLog, hasLock, isHalting, now] = await Promise.all([
@@ -156,34 +166,30 @@ async function show($: EngineInterface, isAsked: boolean): Promise<void> {
   try {
     const next = await look($)
     if (next === undefined) return
-    const before = (await read($, run)).view
-    await update($, run, () => next)
-
+    const stored = await read($, run)
     const { view } = next
     if (view === null) {
-      $.ui.status(undefined)
+      await update($, run, () => EMPTY)
+      say($, undefined)
+      // The run was cleared or archived: a pane about it has nothing to show.
+      if (stored.view !== null) void $.ui.close({ id: PANE }).catch(() => undefined)
       pace($, 0)
 
       return
     }
-    $.ui.status(statusLine(view))
-    for (const change of changes(before, view)) announce($, change)
 
-    if (isAsked) {
-      openedFor = view.run_id
-      if ((await $.session.surfaces()).length > 0) {
-        await $.ui.open({ id: PANE, title: TITLE })
-      }
-    } else if (
-      isAutoOpen &&
-      view.state === 'running' &&
-      openedFor !== view.run_id &&
-      // Nothing draws in a `claude -p` run: an open there only logs an error.
-      (await $.session.surfaces()).length > 0
-    ) {
-      openedFor = view.run_id
-      void $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
-    }
+    // The pane opens by itself once a run; closed, it stays closed until the
+    // person asks for it. Nothing draws in a `claude -p` run, where an open
+    // would only log an error.
+    const wants =
+      isAsked || (isAutoOpen && view.state === 'running' && stored.openedFor !== view.run_id)
+    const opens = wants && (await $.session.surfaces()).length > 0
+    const openedFor = opens || isAsked ? view.run_id : stored.openedFor
+    await update($, run, () => ({ ...next, openedFor }))
+
+    say($, statusLine(view))
+    for (const change of changes(stored.view, view)) announce($, change)
+    if (opens) await $.ui.open({ id: PANE, title: TITLE }).catch(() => undefined)
 
     const now = await $.clock.now()
     // The driver lets the lock go for a moment between experiments. A look
@@ -191,20 +197,24 @@ async function show($: EngineInterface, isAsked: boolean): Promise<void> {
     // after every sighting of a working driver.
     if (view.state === 'running') eagerUntil = Math.max(eagerUntil, now + GRACE_MS)
     const isEager = now < eagerUntil
-    pace(
-      $,
-      view.state === 'finished'
-        ? 0
-        : view.state === 'running' || isEager
-          ? FAST_MS
-          : SLOW_MS,
-    )
+    // A finished run is still looked at now and then: it goes away when it is
+    // cleared or archived, sometimes from another terminal.
+    pace($, view.state === 'running' || (isEager && view.state === 'idle') ? FAST_MS : SLOW_MS)
   } catch {
     // A display must never break the session it sits in.
   }
 }
 
 async function stop($: EngineInterface): Promise<void> {
+  // The button is drawn from the last look. The engine's write creates missing
+  // folders, so a stop file written after the run was cleared would leave a
+  // folder that looks like a run and blocks the next /sindri:forge.
+  if (!(await $.fs.exists(STATE_PATH).catch(() => false))) {
+    $.ui.toast('sindri: no active run to stop.')
+    await refresh($)
+
+    return
+  }
   try {
     await $.fs.write(HALT_PATH, '')
   } catch {
@@ -228,9 +238,10 @@ export const register: Register = (on, options) => {
     return started
   })
 
-  // The launcher just ran (init, run, record-result, archive, ...): look now,
-  // and keep looking often for a while, since `run` starts in the background.
-  on('tool.call', { tool: 'Bash', command: LAUNCHER }, async ($, e, next) => {
+  // The launcher just ran (init, run, archive, ...) or the run's folder was
+  // touched by hand: look now, and keep looking often for a while, since `run`
+  // starts in the background.
+  on('tool.call', { tool: 'Bash', command: TOUCHES_RUN }, async ($, e, next) => {
     const ran = await next(e)
     eagerUntil = (await $.clock.now()) + EAGER_MS
     void refresh($)

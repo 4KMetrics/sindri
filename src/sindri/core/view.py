@@ -202,7 +202,8 @@ def clock(seconds: int) -> str:
 
 
 def bar(progress: float, cells: int = _BAR_CELLS) -> str:
-    filled = round(min(1.0, max(0.0, progress)) * cells)
+    # Half a cell rounds up, as JavaScript's Math.round does in the pane.
+    filled = math.floor(min(1.0, max(0.0, progress)) * cells + 0.5)
     return "█" * filled + "░" * (cells - filled)
 
 

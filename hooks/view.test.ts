@@ -81,12 +81,16 @@ test('the status line says where the run is', async () => {
 test('the pane gives each candidate two lines while they fit', async () => {
   const lines = paneLines(live(), 60, 30).map(line => line.text)
 
-  expect(lines.slice(0, 4)).toEqual([
+  expect(lines.slice(0, 5)).toEqual([
     'reduce bundle_bytes by 15%',
     '1,240,000 → 1,131,500 bundle_bytes',
     '████████████░░░░░░░░ −8.8% of −15%',
-    'running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42',
+    'running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending',
+    '$1.42',
   ])
+  expect(paneLines(live(), 72, 30)[3]!.text).toBe(
+    'running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42',
+  )
   expect(lines).toContain('✔ 1 Replace moment with date-fns')
   expect(lines).toContain('    1,240,000 → 1,131,500 · kept · $0.62')
   expect(lines).toContain('▶ 4 Lazy-load the settings route')
@@ -108,7 +112,6 @@ test('a short pane drops to one line a candidate, then to a window', async () =>
 test('no line is wider than the pane', async () => {
   for (const columns of [24, 32, 46, 60]) {
     for (const line of paneLines(live(), columns, 13)) {
-      if (line.key === 'summary') continue // prose, wraps
       expect(Array.from(line.text).length <= Math.max(24, columns)).toBe(true)
     }
   }
@@ -162,4 +165,18 @@ test('times written with microseconds, as the backend writes them, are read', ()
   const micro = STATE_TEXT.replace('"2026-12-11T18:00:00Z"', '"2026-12-11T18:00:00.210879Z"')
   expect(micro).not.toBe(STATE_TEXT)
   expect(buildView(micro, LOG_TEXT, NOW_MS, LOCK_TEXT)!.elapsed_seconds).toBe(504)
+})
+
+test('a long summary is broken at its dots and counted, so the buttons stay in sight', () => {
+  const narrow = paneLines(live(), 30, 40)
+  const summaryLines = narrow.filter(line => line.key.startsWith('summary'))
+
+  expect(summaryLines.map(line => line.text)).toEqual([
+    'running · 8:25 · 1 kept',
+    '1 reverted · 1 errored',
+    '2 pending · $1.42',
+  ])
+  // A pane with room for the head, the buttons and three rows shows three rows.
+  const tight = paneLines(live(), 30, 7 + 2 + 3)
+  expect(tight.length <= 7 + 3).toBe(true)
 })

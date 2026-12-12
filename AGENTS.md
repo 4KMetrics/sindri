@@ -35,8 +35,8 @@ ZK-proof SDK); the imported module is still `sindri`.
   `sindri-scaffold-benchmark`. Auto/model-invoked, never typed by users (`user-invocable: false`).
 - **User commands** — `skills/<name>/SKILL.md` → `/sindri:<name>`. Eight discrete commands:
   `forge` (start), `status`, `stop`, `clear`, `setup`, `help`, plus advanced `loop`, `finalize`.
-  There is no `commands/` directory (the older plugin format). `clear`, `loop`, `finalize` and
-  `help` set `disable-model-invocation`. Only `status` and `stop` carry `allowed-tools`, each one
+  There is no `commands/` directory (the older plugin format). `stop`, `clear`, `loop`,
+  `finalize` and `help` set `disable-model-invocation`. Only `status` and `stop` carry `allowed-tools`, each one
   exact harmless call; anything that starts a run, pushes or deletes must keep its permission prompt.
 - **Run view** — `src/sindri/core/view.py`. One function, `build_view`, turns the state file and the
   run log into the picture of a run (`RunView`): progress, cost, a row per candidate.

@@ -109,8 +109,9 @@ discrete, self-describing commands (no router, no guessing which sub-verb exists
 
 `/sindri:status` and `/sindri:stop` run without a permission prompt: each is allowed one exact,
 harmless call (read the status; write the stop file). Everything that starts a run, pushes a branch
-or deletes one still asks. Claude can run `forge`, `status`, `stop` and `setup` for you when you ask
-in plain words; `clear`, `loop`, `finalize` and `help` only run when you type them.
+or deletes one still asks. Claude can run `forge`, `status` and `setup` for you when you ask in
+plain words; `stop`, `clear`, `loop`, `finalize` and `help` only run when you type them (stopping
+throws away the experiment in flight, so it takes a person: the command or the pane's button).
 
 ## Architecture
 

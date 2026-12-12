@@ -251,7 +251,7 @@ test('between experiments the pane keeps looking as often', async ($, on) => {
   )
 })
 
-test('the end of a run is announced, notified, and stops the timer', async ($, on) => {
+test('the end of a run is announced and notified once, then nothing more is said', async ($, on) => {
   const { disk, seen, clock } = world(on, LIVE)
   await start($, clock)
 
@@ -360,7 +360,10 @@ test('asking in plain words, which reaches the status skill, seats the pane too'
   await $.tool.call({ tool: 'Skill', skill: 'sindri:status' })
   expect(seen.opened).toEqual(['sindri-run'])
 
+  // Another plugin's skill of the same name is not an ask for this pane.
   await $.tool.call({ tool: 'Skill', skill: 'someone-else:status-report' })
+  await $.tool.call({ tool: 'Skill', skill: 'status' })
+  await $.tool.call({ tool: 'Skill', skill: 'other:status' })
   expect(seen.opened).toEqual(['sindri-run'])
 })
 
@@ -388,6 +391,56 @@ test('a stop that cannot be written says so and points at the command', async ($
   expect(seen.toasts).toEqual(['sindri: could not write the stop file. Type /sindri:stop instead.'])
   expect(await ui.find({ type: 'Button', key: 'stop' })).toBeDefined()
   await ui.unmount()
+})
+
+test('Stop on a run that is already gone writes nothing', async ($, on) => {
+  // The engine's write creates missing folders: a stop file written after
+  // /sindri:clear would leave a folder that looks like a run and is not one.
+  const { disk, seen, clock } = world(on, LIVE)
+  await start($, clock)
+  for (const path of [STATE, LOG, LOCK]) disk.delete(path)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'stop' })
+  await ui.unmount()
+
+  expect(disk.has(HALT)).toBe(false)
+  expect(seen.toasts).toEqual(['sindri: no active run to stop.'])
+  expect(seen.status[seen.status.length - 1]).toBeUndefined()
+})
+
+test('/sindri:clear on a finished run clears the status line and closes the pane', async ($, on) => {
+  const { disk, seen, clock } = world(on, { [STATE]: KEPT_STATE, [LOG]: DONE_LOG })
+  await start($, clock)
+  await $.command.run({ command: 'sindri:status', args: '' } as any)
+  expect(seen.opened).toEqual(['sindri-run'])
+  expect(seen.status[seen.status.length - 1]).toMatch(/^sindri ✔ halted_by_user/)
+
+  // What the clear skill has Claude run.
+  for (const path of [STATE, LOG]) disk.delete(path)
+  await $.tool.call({
+    tool: 'Bash',
+    command: 'rm -rf .sindri/current/ && git checkout main && git branch -D sindri/x',
+  })
+  await clock.settle()
+
+  expect(seen.status[seen.status.length - 1]).toBeUndefined()
+  expect(seen.closed).toEqual(['sindri-run'])
+})
+
+test('a finished run removed from another terminal is noticed without any command', async ($, on) => {
+  const { disk, seen, clock } = world(on, { [STATE]: KEPT_STATE, [LOG]: DONE_LOG })
+  await start($, clock)
+  expect(seen.status[seen.status.length - 1]).toMatch(/^sindri ✔/)
+
+  for (const path of [STATE, LOG]) disk.delete(path)
+  await clock.advance(15_000)
+
+  expect(seen.status[seen.status.length - 1]).toBeUndefined()
+  // With no run there is nothing left to watch.
+  const looks = seen.status.length
+  await clock.advance(120_000)
+  expect(seen.status.length).toBe(looks)
 })
 
 test('the launcher running makes the pane look again at once', async ($, on) => {

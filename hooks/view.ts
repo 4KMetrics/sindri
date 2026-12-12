@@ -296,6 +296,25 @@ const TONE: Record<RowStatus, Tone> = {
  * they fit, one line each when they do not, and a window around the running
  * candidate when even that is too many.
  */
+// Breaks `a · b · c` at its dots so no line is wider than the pane. A pane
+// that left the wrapping to the terminal could not count its own rows.
+function wrapAtDots(text: string, width: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  for (const part of text.split(' · ')) {
+    const joined = line === '' ? part : `${line} · ${part}`
+    if (line !== '' && Array.from(joined).length > width) {
+      lines.push(line)
+      line = part
+    } else {
+      line = joined
+    }
+  }
+  if (line !== '') lines.push(line)
+
+  return lines.map(each => clip(each, width))
+}
+
 export function paneLines(view: RunView, columns: number, rows: number): Line[] {
   const width = Math.max(24, columns)
   const cells = Math.max(8, Math.min(20, width - 18))
@@ -311,7 +330,9 @@ export function paneLines(view: RunView, columns: number, rows: number): Line[] 
       text: `${bar(view.progress, cells)} ${signedPct(view.delta_pct)} of ${target(view)}`,
       tone: view.progress >= 1 ? 'good' : 'plain',
     },
-    { key: 'summary', text: summary(view), tone: 'dim' },
+    ...wrapAtDots(summary(view), width).map(
+      (text, i): Line => ({ key: `summary-${i}`, text, tone: 'dim' }),
+    ),
     { key: 'gap', text: '', tone: 'plain' },
   ]
 

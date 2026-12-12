@@ -45,7 +45,12 @@ export type RunView = {
 }
 
 // `isHalting`: the stop file is in place and the driver has not acted on it yet.
-export type RunState = { view: RunView | null; isHalting: boolean }
+export type RunState = {
+  view: RunView | null
+  isHalting: boolean
+  /** The run the pane was last opened for; it opens by itself once a run. */
+  openedFor: string | null
+}
 
 declare module 'claude-code' {
   interface PluginState {

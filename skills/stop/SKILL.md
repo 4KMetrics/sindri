@@ -1,12 +1,13 @@
 ---
 name: stop
 description: Signal the current sindri run to halt before its next experiment.
+disable-model-invocation: true
 allowed-tools: Bash(touch .sindri/current/HALT)
 ---
 
 # /sindri:stop — halt the run
 
-If `.sindri/current/` does not exist, print `sindri: no active run (.sindri/current/ not found)` and stop: there is nothing to halt.
+Check with the Glob or Read tool (not Bash) whether `.sindri/current/sindri.md` exists. If it does not, print `sindri: no active run (.sindri/current/ not found)` and stop: there is nothing to halt.
 
 Otherwise `touch .sindri/current/HALT` — a sentinel file. The loop driver checks for it before every experiment and treats it as a `halted_by_user` termination. Then print verbatim:
 

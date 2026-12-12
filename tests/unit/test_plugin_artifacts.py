@@ -119,8 +119,9 @@ class TestSlashCommands:
     }
     # inline commands carry their own logic and must not name any skill
     INLINE = ("status", "stop", "clear", "help")
-    # Only a person may abandon a run, force a push, or step the loop by hand.
-    PERSON_ONLY = ("clear", "loop", "finalize", "help")
+    # Only a person may stop or abandon a run, force a push, or step the loop by
+    # hand. Stopping throws away the experiment in flight and what it cost.
+    PERSON_ONLY = ("stop", "clear", "loop", "finalize", "help")
 
     def _path(self, name: str) -> Path:
         return _skill_path(name)

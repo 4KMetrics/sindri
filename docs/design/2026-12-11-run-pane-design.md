@@ -85,7 +85,7 @@ pane and the text status share one view of the run.
 | `userConfig` | `plugin.json` | `auto_open_pane` |
 | `engines` | `plugin.json` | Claude Code 2.1.287 or newer |
 | Skills instead of `commands/` | `skills/<name>/` | the eight commands, same typed names |
-| `disable-model-invocation` | `clear`, `loop`, `finalize`, `help` | only a person can abandon or force-finalize |
+| `disable-model-invocation` | `stop`, `clear`, `loop`, `finalize`, `help` | only a person can stop, abandon or force-finalize |
 | `allowed-tools` | `status`, `stop` | no permission prompt for the two harmless calls |
 | `claude plugin test` | `hooks/*.test.ts*`, CI | the pane is tested against the engine |
 | `claude plugin eval` | `evals/`, `scripts/run-plugin-evals.sh` | skills checked against a real model |
@@ -108,7 +108,7 @@ pane and the text status share one view of the run.
   (`tests/fixtures/run_view/`) holds both to the same answer, and a pytest fails if the TypeScript
   test data is stale.
 - **Polling by timer, only while a run exists:** every 2 s while a driver is working the run, every
-  15 s when a run is paused, not at all when there is no run or it has finished. Any call of the
+  15 s when a run is paused or finished, not at all when there is no run. Any call of the
   launcher makes it look at once.
 - **The pane opens by itself once per run.** Closed, it stays closed until `/sindri:status`,
   `/sindri:forge` or `/sindri:loop` is typed.

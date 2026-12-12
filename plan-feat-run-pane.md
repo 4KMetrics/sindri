@@ -15,8 +15,8 @@ part of the current Claude Code plugin platform that fits Sindri.
       experiment, end-of-run notification, telemetry events, timer only while a run exists.
 - [x] Manifest: `engines`, `types`, `userConfig.auto_open_pane`.
 - [x] The eight commands are skills; `commands/` is gone. `status` and `stop` skip the permission
-      prompt; `clear`, `loop`, `finalize`, `help` are person-only.
-- [x] `claude plugin test .` in CI (31 tests).
+      prompt; `stop`, `clear`, `loop`, `finalize`, `help` are person-only.
+- [x] `claude plugin test .` in CI (35 tests).
 - [x] `evals/` suite (4 cases) and `scripts/run-plugin-evals.sh`.
 - [x] README, AGENTS.md, DOGFOOD.md, design doc.
 
