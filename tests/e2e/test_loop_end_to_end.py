@@ -1,9 +1,9 @@
-"""End-to-end simulation of a sindri run.
+"""Subcommand-protocol tests across a full run lifecycle.
 
-The test drives `python -m sindri <subcmd>` the same way the sindri-loop skill
-would, replacing the Task-based subagent dispatch with `run_stub_experiment`.
-Validates that CLI protocol + state + git ops compose correctly across a full
-lifecycle: init → N wakeups → terminate.
+Drives `python -m sindri <subcmd>` one call at a time — the same seam the loop
+driver composes — with `run_stub_experiment` standing in for the experiment.
+Validates that CLI protocol + state + git ops compose correctly: init → N
+experiments → terminate. The driver itself is covered by `test_run_driver.py`.
 """
 from __future__ import annotations
 

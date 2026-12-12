@@ -13,7 +13,7 @@ VALID_CLI_SUBCOMMANDS = {
     "init", "validate-benchmark", "detect-mode", "read-state", "state-digest", "pick-next",
     "record-result", "check-termination", "generate-pr-body", "archive", "status",
     "acquire-lock", "release-lock", "record-terminated", "reset-tree", "commit-kept",
-    "verify-candidate", "push-branch", "log-event",
+    "verify-candidate", "push-branch", "log-event", "run",
 }
 
 
@@ -188,6 +188,9 @@ class TestSkillSindriScaffoldBenchmark:
 
 
 class TestSkillSindriLoop:
+    """The loop skill only starts the backend driver and acts on its exit —
+    the loop itself is `sindri run` (ADR-002)."""
+
     PATH = _skill_path("sindri-loop")
 
     def test_exists(self) -> None:
@@ -198,21 +201,27 @@ class TestSkillSindriLoop:
         assert fm.get("name") == "sindri-loop"
         assert fm.get("description", "").strip()
 
-    def test_cli_calls_are_known(self) -> None:
-        for cmd in _cli_calls(self.PATH.read_text()):
-            assert cmd in VALID_CLI_SUBCOMMANDS
-
-    def test_references_experiment_subagent_prompt(self) -> None:
+    def test_starts_the_driver_in_the_background(self) -> None:
         body = self.PATH.read_text()
-        assert "experiment-subagent" in body
+        assert '"$FORGE" run' in body
+        assert "run_in_background" in body
+        assert "--max-ticks 1" in body, "the single-experiment form must be documented"
 
-    def test_references_schedule_wakeup(self) -> None:
+    def test_handles_every_driver_exit(self) -> None:
         body = self.PATH.read_text()
-        assert "ScheduleWakeup" in body
+        for key in ("auto_finalize", "backoff", "error", "interrupted"):
+            assert f'"{key}"' in body, f"driver summary key not handled: {key}"
 
     def test_references_finalize_skill(self) -> None:
+        assert "sindri-finalize" in self.PATH.read_text()
+
+    def test_does_not_orchestrate(self) -> None:
+        """No tick logic may creep back into prose: the skill must not call the
+        per-tick backend verbs the driver owns."""
         body = self.PATH.read_text()
-        assert "sindri-finalize" in body
+        for verb in ("pick-next", "commit-kept", "reset-tree", "verify-candidate",
+                     "acquire-lock", "record-terminated", "check-termination"):
+            assert verb not in body, f"sindri-loop must not sequence `{verb}` — the driver does"
 
 
 class TestSkillSindriFinalize:
@@ -243,11 +252,15 @@ class TestSkillSindriFinalize:
         assert "archive" in body.lower()
 
 
-class TestExperimentSubagentPrompt:
-    PATH = REPO_ROOT / "prompts" / "experiment-subagent.md"
+class TestExperimentPrompt:
+    """The experiment prompt ships inside the Python package, because the backend
+    renders it (rendering itself is covered in test_agent.py)."""
 
-    def test_exists(self) -> None:
+    PATH = REPO_ROOT / "src" / "sindri" / "prompts" / "experiment.md"
+
+    def test_exists_in_the_package_not_the_plugin(self) -> None:
         assert self.PATH.is_file()
+        assert not (REPO_ROOT / "prompts").exists(), "the plugin no longer carries the prompt"
 
     def test_declares_output_contract(self) -> None:
         body = self.PATH.read_text()
@@ -256,14 +269,65 @@ class TestExperimentSubagentPrompt:
         for status in ("improved", "regressed", "inconclusive", "check_failed", "errored", "timeout"):
             assert status in body, f"status value missing: {status}"
 
-    def test_declares_input_placeholders(self) -> None:
-        body = self.PATH.read_text()
-        for placeholder in ("$CANDIDATE", "$BENCHMARK_CMD", "$METRIC", "$CURRENT_BEST", "$NOISE_FLOOR", "$MODE", "$TIMEOUT_SECONDS"):
-            assert placeholder in body, f"placeholder missing: {placeholder}"
+    def test_has_exactly_one_context_placeholder(self) -> None:
+        assert self.PATH.read_text().count("{{CONTEXT_JSON}}") == 1
 
     def test_prohibits_commit_push_and_sindri_writes(self) -> None:
         body = self.PATH.read_text().lower()
-        # Allow "do not commit", "do not `git commit`", "must not commit", etc.
         assert re.search(r"(do|must) not\W+(`?git )?commit", body), "must prohibit git commit"
         assert re.search(r"(do|must) not\W+(`?git )?push", body), "must prohibit git push"
         assert ".sindri/" in body
+
+
+class TestPlatformConformance:
+    """Guards that the prompt artifacts use the plugin platform's real contract.
+
+    Each of these was a live defect: skills told the model to *deduce* the plugin
+    root (several wasted turns per backend call), carried a `tools:` key that
+    skills do not support, named a tool signature that does not exist, and the
+    contributor installer relied on a discovery path Claude Code does not scan.
+    """
+
+    SKILLS = ("sindri-start", "sindri-loop", "sindri-finalize", "sindri-scaffold-benchmark")
+    LAUNCHER = "${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"
+
+    def _backend_callers(self) -> list[Path]:
+        return [_skill_path(s) for s in self.SKILLS] + [REPO_ROOT / "commands" / "status.md"]
+
+    def test_backend_launcher_resolved_via_plugin_root(self) -> None:
+        for path in self._backend_callers():
+            text = path.read_text()
+            assert self.LAUNCHER in text, f"{path} must name the launcher as {self.LAUNCHER}"
+            assert "<plugin-root>" not in text, f"{path} still asks the model to deduce the plugin root"
+
+    def test_skills_carry_no_unsupported_tools_key(self) -> None:
+        for name in self.SKILLS:
+            fm = _parse_frontmatter(_skill_path(name))
+            assert "tools" not in fm, f"{name}: `tools` is not a skill frontmatter field (it is ignored)"
+
+    def test_internal_skills_hidden_from_slash_menu(self) -> None:
+        for name in self.SKILLS:
+            fm = _parse_frontmatter(_skill_path(name))
+            assert fm.get("user-invocable") is False, (
+                f"{name}: internal skills must set `user-invocable: false` so the "
+                "/sindri: menu lists only the eight commands"
+            )
+
+    def test_nothing_schedules_wakeups_or_dispatches_subagents(self) -> None:
+        """The backend drives the loop. A skill or command that reschedules itself
+        or dispatches an experiment subagent has reintroduced the old design."""
+        files = [_skill_path(s) for s in self.SKILLS] + sorted((REPO_ROOT / "commands").glob("*.md"))
+        for path in files:
+            text = path.read_text()
+            assert "ScheduleWakeup(" not in text, f"{path.name} schedules a wakeup"
+            assert "Agent(" not in text and "Task(" not in text, f"{path.name} dispatches a subagent"
+
+    def test_no_symlink_installer(self) -> None:
+        assert not (REPO_ROOT / "scripts" / "install-plugin.sh").exists(), (
+            "Claude Code does not discover plugins symlinked into ~/.claude/plugins; "
+            "contributors load a checkout with `claude --plugin-dir`"
+        )
+        for doc in ("README.md", "docs/DOGFOOD.md"):
+            text = (REPO_ROOT / doc).read_text()
+            assert "install-plugin.sh" not in text, f"{doc} still points at the removed installer"
+            assert "--plugin-dir" in text, f"{doc} must document `claude --plugin-dir`"

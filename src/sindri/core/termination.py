@@ -7,6 +7,7 @@ Given the current state + runtime counters, returns:
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -99,3 +100,26 @@ def check_termination(
 
     # Not terminated
     return TerminationCheck(terminated=False, reason=None, auto_finalize=False)
+
+
+# Experiment outcomes that count as "no improvement" for max_reverts_in_a_row.
+# check_failed belongs here: a pool that systematically fails its checks must trip
+# the runaway halt rather than burn every candidate.
+_NON_IMPROVEMENTS = frozenset({"regressed", "inconclusive", "check_failed", "errored", "timeout"})
+
+
+def run_counters(records: Sequence[object]) -> tuple[int, int]:
+    """Derive ``(experiments_run, consecutive_reverts)`` from the run log.
+
+    ``experiments_run`` is every ``experiment`` record. ``consecutive_reverts`` is
+    the run of non-improvements at the tail, stopping at the last ``improved``.
+    Non-experiment records (events, baselines) are ignored, so they never break
+    the streak.
+    """
+    experiments = [r for r in records if getattr(r, "type", None) == "experiment"]
+    consecutive_reverts = 0
+    for exp in reversed(experiments):
+        if getattr(exp, "status", None) not in _NON_IMPROVEMENTS:
+            break
+        consecutive_reverts += 1
+    return len(experiments), consecutive_reverts
