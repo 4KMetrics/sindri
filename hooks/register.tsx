@@ -20,11 +20,12 @@ import {
   STATE_PATH,
   buildView,
   changes,
+  lineWidth,
   paneLines,
   statusLine,
   toastFor,
 } from './view'
-import type { Change, Tone } from './view'
+import type { Change, Line, Span, Tone } from './view'
 
 const PANE = 'sindri-run'
 const TITLE = 'Sindri run'
@@ -264,7 +265,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Progress } = $.ui.resolve(e)
     const { view, isHalting } = await read($, run)
     if (view === null) {
       return (
@@ -274,21 +275,59 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const columns = e.props.bodyColumns ?? 46
+    // One cell of air on each side, taken out of what the layout may use.
+    const columns = (e.props.bodyColumns ?? 46) - 2
     const rows = e.props.scroll?.bodyRows ?? 24
-    const draw = (text: string, tone: Tone) => {
-      const shown = text === '' ? ' ' : text
-      if (tone === 'strong' || tone === 'active') return <Text bold>{shown}</Text>
-      if (tone === 'good') return <Text color="success">{shown}</Text>
-      if (tone === 'bad') return <Text color="error">{shown}</Text>
-      if (tone === 'dim') return <Text dimColor>{shown}</Text>
-
-      return <Text>{shown}</Text>
+    const lines = paneLines(view, columns, rows)
+    const COLOR: Record<Tone, string | undefined> = {
+      plain: undefined,
+      strong: undefined,
+      dim: 'inactive',
+      good: 'success',
+      bad: 'error',
+      active: 'claude',
     }
+    const span = (part: Span) => {
+      if (part.isBadge) {
+        return (
+          <Text bold color="inverseText" backgroundColor={COLOR[part.tone] ?? 'inactive'}>
+            {part.text}
+          </Text>
+        )
+      }
+      if (part.tone === 'strong') return <Text bold>{part.text}</Text>
+      if (part.tone === 'dim') return <Text dimColor>{part.text}</Text>
+
+      return <Text color={COLOR[part.tone]}>{part.text}</Text>
+    }
+    const draw = (line: Line) => {
+      if (line.kind === 'gap') return <Text> </Text>
+      if (line.kind === 'bar') {
+        return (
+          <Progress
+            label={line.label}
+            valueText={line.figure}
+            value={line.value}
+            color={COLOR[line.tone]}
+          />
+        )
+      }
+
+      return (
+        <Box flexDirection="row" justifyContent="space-between">
+          <Box flexDirection="row">{line.left.map(span)}</Box>
+          <Box flexDirection="row">{line.right.map(span)}</Box>
+        </Box>
+      )
+    }
+    // A terminal counts in cells, so the pane can be held to the width the
+    // layout was fitted to; elsewhere the surface's own width stands.
+    const width =
+      e.surface === 'terminal' ? Math.max(...lines.map(lineWidth), 24) + 2 : undefined
 
     return (
-      <Box flexDirection="column">
-        {paneLines(view, columns, rows).map(line => draw(line.text, line.tone))}
+      <Box flexDirection="column" paddingX={1} width={width}>
+        {lines.map(draw)}
         <Box flexDirection="row" gap={1} marginTop={1}>
           {view.state !== 'finished' && !isHalting && (
             <Button key="stop" onPress={() => stop($)}>

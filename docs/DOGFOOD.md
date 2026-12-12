@@ -110,7 +110,7 @@ The driver starts the first experiment immediately: a fresh headless Claude Code
 You should not need to ask how it is going. **Watch for:**
 
 - The **Sindri run** pane opens beside the chat when the driver starts (in a window narrower than about 144 columns it waits; `/sindri:status` seats it at any width). Each candidate is a row; the running one counts up.
-- One line under the prompt, e.g. `sindri ▶ 2/5 · −20% of −40% · $0.41`.
+- One line under the prompt, e.g. `sindri: ▶ 2/5 · −20% of −40% · $0.41`.
 - A toast as each experiment finishes, and a notification when the run ends.
 - The pane's **Stop** button does what `/sindri:stop` does. Closing the pane keeps it closed until you type `/sindri:status`.
 

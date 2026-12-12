@@ -64,7 +64,7 @@ Check in anytime with `/sindri:status`. Halt with `/sindri:stop`. Abandon with `
 While a run is going, Claude Code shows it without being asked:
 
 - **A pane beside the chat** — progress toward the target, elapsed time, cost so far, and one row per candidate with its before and after numbers. It has a **Stop** button (the same as `/sindri:stop`). It opens once when a run starts and whenever you type `/sindri:status`; close it and it stays closed until you ask for it again.
-- **One line under the prompt** — `sindri ▶ 4/5 · −8.8% of −15% · $1.42`, for when the pane is closed or the window is narrow.
+- **One line under the prompt** — `sindri: ▶ 4/5 · −8.8% of −15% · $1.42`, for when the pane is closed or the window is narrow.
 - **A toast per finished experiment**, and a desktop notification when the run ends.
 
 `/sindri:status` prints the same picture as text, in any terminal:

@@ -39,7 +39,7 @@ running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42
 [Stop] [Close]
 ```
 
-One line under the prompt during a run: `sindri ▶ 4/5 · −8.8% of −15% · $1.42`. A toast per finished
+One line under the prompt during a run: `sindri: ▶ 4/5 · −8.8% of −15% · $1.42`. A toast per finished
 experiment. A notification when the run ends. `/sindri:status` prints the same picture as text.
 
 ## Goals

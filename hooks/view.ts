@@ -238,26 +238,6 @@ function target(view: RunView): string {
   return signedPct(view.direction === 'reduce' ? -view.target_pct : view.target_pct)
 }
 
-export function summary(view: RunView): string {
-  const lead =
-    view.state === 'running'
-      ? 'running'
-      : view.state === 'idle'
-        ? 'paused'
-        : `finished (${view.reason})`
-  const parts = [
-    lead,
-    clock(view.elapsed_seconds),
-    `${view.kept} kept`,
-    `${view.reverted} reverted`,
-  ]
-  if (view.errored > 0) parts.push(`${view.errored} errored`)
-  if (view.pending > 0) parts.push(`${view.pending} pending`)
-  if (view.cost_usd > 0) parts.push(`$${view.cost_usd.toFixed(2)}`)
-
-  return parts.join(' · ')
-}
-
 export function outcome(row: ViewRow): string {
   if (row.status === 'running') return `running ${clock(row.running_seconds ?? 0)}`
   if (row.status === 'pending') return ''
@@ -274,12 +254,48 @@ export function outcome(row: ViewRow): string {
 // ---- what the pane, the status line and the toasts say ----
 
 export type Tone = 'plain' | 'dim' | 'good' | 'bad' | 'active' | 'strong'
-export type Line = { key: string; text: string; tone: Tone }
+
+/** A run of text in one tone. A badge is drawn as a filled label. */
+export type Span = { text: string; tone: Tone; isBadge?: true }
+
+/**
+ * One piece of the pane, top to bottom. A text line has a left part and a
+ * right part, pushed to the two edges; a bar is the surface's own progress
+ * bar, which takes two rows (its label, then the bar).
+ */
+export type Line =
+  | { kind: 'text'; key: string; left: Span[]; right: Span[] }
+  | { kind: 'bar'; key: string; label: string; figure: string; value: number; tone: Tone }
+  | { kind: 'gap'; key: string }
 
 function clip(text: string, width: number): string {
   const chars = Array.from(text)
 
   return chars.length <= width ? text : `${chars.slice(0, Math.max(1, width - 1)).join('')}…`
+}
+
+function size(spans: Span[]): number {
+  return spans.reduce((n, span) => n + Array.from(span.text).length, 0)
+}
+
+/** The rows a line takes when drawn. */
+export function lineRows(line: Line): number {
+  return line.kind === 'bar' ? 2 : 1
+}
+
+/** A line as plain text: what a reader without colour gets. */
+export function lineText(line: Line): string {
+  if (line.kind === 'gap') return ''
+  if (line.kind === 'bar') return `${line.label} ${line.figure}`
+  const left = line.left.map(span => span.text).join('')
+  const right = line.right.map(span => span.text).join('')
+
+  return left !== '' && right !== '' ? `${left}  ${right}` : left + right
+}
+
+/** The cells a line needs across. */
+export function lineWidth(line: Line): number {
+  return Array.from(lineText(line)).length
 }
 
 const TONE: Record<RowStatus, Tone> = {
@@ -291,114 +307,234 @@ const TONE: Record<RowStatus, Tone> = {
   pending: 'dim',
 }
 
-/**
- * The pane's body, fitted to the room it was given: two lines a candidate while
- * they fit, one line each when they do not, and a window around the running
- * candidate when even that is too many.
- */
-// Breaks `a · b · c` at its dots so no line is wider than the pane. A pane
-// that left the wrapping to the terminal could not count its own rows.
-function wrapAtDots(text: string, width: number): string[] {
-  const lines: string[] = []
-  let line = ''
-  for (const part of text.split(' · ')) {
-    const joined = line === '' ? part : `${line} · ${part}`
-    if (line !== '' && Array.from(joined).length > width) {
-      lines.push(line)
-      line = part
-    } else {
-      line = joined
-    }
-  }
-  if (line !== '') lines.push(line)
-
-  return lines.map(each => clip(each, width))
+// How a candidate's name reads: the one in flight stands out, the ones that
+// came to nothing (and the ones not tried yet) step back.
+const NAME_TONE: Record<RowStatus, Tone> = {
+  kept: 'plain',
+  reverted: 'dim',
+  errored: 'plain',
+  check_failed: 'plain',
+  running: 'strong',
+  pending: 'dim',
 }
 
-export function paneLines(view: RunView, columns: number, rows: number): Line[] {
-  const width = Math.max(24, columns)
-  const cells = Math.max(8, Math.min(20, width - 18))
-  const head: Line[] = [
-    { key: 'goal', text: clip(view.goal, width), tone: 'strong' },
-    {
-      key: 'metric',
-      text: clip(`${num(view.baseline)} → ${num(view.current)} ${view.metric}`, width),
-      tone: 'plain',
-    },
-    {
-      key: 'bar',
-      text: `${bar(view.progress, cells)} ${signedPct(view.delta_pct)} of ${target(view)}`,
-      tone: view.progress >= 1 ? 'good' : 'plain',
-    },
-    ...wrapAtDots(summary(view), width).map(
-      (text, i): Line => ({ key: `summary-${i}`, text, tone: 'dim' }),
-    ),
-    { key: 'gap', text: '', tone: 'plain' },
-  ]
+// Past this the two ends of a row drift too far apart to read as one row.
+const MAX_WIDTH = 76
 
-  const room = Math.max(3, rows - head.length - 2) // two rows kept for the buttons
+// Left and right on one line when they fit, the right part on a line of its
+// own when they do not.
+function fit(key: string, left: Span[], right: Span[], width: number): Line[] {
+  if (right.length === 0 || size(left) + 2 + size(right) <= width) {
+    return [{ kind: 'text', key, left, right }]
+  }
+
+  return [
+    { kind: 'text', key, left, right: [] },
+    { kind: 'text', key: `${key}-more`, left: right, right: [] },
+  ]
+}
+
+function badge(view: RunView): Span[] {
+  const time: Span = { text: ` ${clock(view.elapsed_seconds)}`, tone: 'dim' }
+  if (view.state === 'running') return [{ text: ' running ', tone: 'active', isBadge: true }, time]
+  if (view.state === 'idle') return [{ text: ' paused ', tone: 'dim', isBadge: true }, time]
+  const reason = String(view.reason ?? '').replace(/_/g, ' ')
+
+  return [
+    { text: ' finished ', tone: view.progress >= 1 ? 'good' : 'dim', isBadge: true },
+    { text: ` ${reason} ·`, tone: 'dim' },
+    time,
+  ]
+}
+
+// `✔ 1 kept   ✗ 1 reverted   · 2 pending`, broken between counts when the pane
+// is narrow, with the cost at the right edge of the last line.
+function counts(view: RunView, width: number): Line[] {
+  const parts: Span[] = [
+    { text: `✔ ${view.kept} kept`, tone: view.kept > 0 ? 'good' : 'dim' },
+    { text: `✗ ${view.reverted} reverted`, tone: 'dim' },
+  ]
+  if (view.errored > 0) parts.push({ text: `! ${view.errored} errored`, tone: 'bad' })
+  if (view.pending > 0) parts.push({ text: `· ${view.pending} pending`, tone: 'dim' })
+
+  const SEP = '   '
+  const lines: Span[][] = [[]]
+  for (const part of parts) {
+    const line = lines[lines.length - 1]!
+    if (line.length > 0 && size(line) + SEP.length + size([part]) > width) {
+      lines.push([part])
+    } else {
+      if (line.length > 0) line.push({ text: SEP, tone: 'plain' })
+      line.push(part)
+    }
+  }
+
+  const cost: Span[] =
+    view.cost_usd > 0 ? [{ text: `$${view.cost_usd.toFixed(2)}`, tone: 'dim' }] : []
+  const out: Line[] = lines
+    .slice(0, -1)
+    .map((left, i): Line => ({ kind: 'text', key: `counts-${i}`, left, right: [] }))
+
+  return [...out, ...fit(`counts-${lines.length - 1}`, lines[lines.length - 1]!, cost, width)]
+}
+
+/**
+ * The pane, fitted to the room it was given. A candidate takes one line with
+ * its outcome at the right edge when the pane is wide enough for every name;
+ * else two lines while they fit; else one clipped line; and a window around
+ * the running candidate when even that is too many.
+ */
+export function paneLines(view: RunView, columns: number, rows: number): Line[] {
+  const width = Math.max(24, Math.min(columns, MAX_WIDTH))
+  const figure = `${signedPct(view.delta_pct)} of ${target(view)}`
+  const measure = `${num(view.baseline)} → ${num(view.current)} ${view.metric}`
+  const top: Line[] = [
+    ...fit('goal', [{ text: clip(view.goal, width), tone: 'strong' }], badge(view), width),
+    {
+      kind: 'bar',
+      key: 'bar',
+      label: clip(measure, Math.max(8, width - Array.from(figure).length - 1)),
+      figure,
+      value: view.progress,
+      tone: 'good',
+    },
+    ...counts(view, width),
+  ]
+  const used = (lines: Line[]) => lines.reduce((n, line) => n + lineRows(line), 0)
+  const BUTTONS = 2 // a blank row and the row of buttons
+  // The blank rows go first when the pane is short.
+  const isAiry = rows - used(top) - BUTTONS - 3 >= Math.min(view.rows.length, 6)
+  const head: Line[] = isAiry
+    ? [
+        ...top.slice(0, top.findIndex(line => line.kind === 'bar')),
+        { kind: 'gap', key: 'gap-top' },
+        ...top.slice(top.findIndex(line => line.kind === 'bar')),
+        { kind: 'gap', key: 'gap-rows' },
+      ]
+    : top
+
+  const room = Math.max(3, rows - used(head) - BUTTONS)
+  const idWidth = Math.max(...view.rows.map(row => String(row.id).length), 1)
+  const lead = (row: ViewRow): Span[] => [
+    { text: MARK[row.status], tone: TONE[row.status] },
+    { text: ` ${String(row.id).padStart(idWidth)}  `, tone: 'dim' },
+  ]
+  const leadWidth = idWidth + 4
+  const tail = (row: ViewRow): Span[] => {
+    const what = outcome(row)
+
+    return what === '' ? [] : [{ text: what, tone: TONE[row.status] }]
+  }
+
+  const isWide =
+    view.rows.length <= room &&
+    view.rows.every(row => {
+      const what = Array.from(outcome(row)).length
+
+      return leadWidth + Array.from(row.name).length + (what > 0 ? what + 2 : 0) <= width
+    })
   const isTwoLine =
-    view.rows.reduce((n, row) => n + (outcome(row) === '' ? 1 : 2), 0) <= room
+    !isWide && view.rows.reduce((n, row) => n + (outcome(row) === '' ? 1 : 2), 0) <= room
 
   let shown = view.rows
   let before = 0
   let after = 0
-  if (!isTwoLine && view.rows.length > room) {
+  if (!isWide && !isTwoLine && view.rows.length > room) {
     const focus = Math.max(
       0,
       view.rows.findIndex(row => row.status === 'running' || row.status === 'pending'),
     )
-    const size = Math.max(1, room - 2)
+    const count = Math.max(1, room - 2)
     // Keep the one before it in sight when there is room for two.
-    const lead = size > 1 ? 1 : 0
-    const start = Math.max(0, Math.min(focus - lead, view.rows.length - size))
-    shown = view.rows.slice(start, start + size)
+    const keep = count > 1 ? 1 : 0
+    const start = Math.max(0, Math.min(focus - keep, view.rows.length - count))
+    shown = view.rows.slice(start, start + count)
     before = start
     after = view.rows.length - start - shown.length
   }
 
+  const note = (key: string, text: string): Line => ({
+    kind: 'text',
+    key,
+    left: [{ text, tone: 'dim' }],
+    right: [],
+  })
   const body: Line[] = []
-  if (before > 0) body.push({ key: 'earlier', text: `… ${before} earlier`, tone: 'dim' })
+  if (before > 0) body.push(note('earlier', `… ${before} earlier`))
   for (const row of shown) {
-    const title = `${MARK[row.status]} ${row.id} ${row.name}`
-    const what = outcome(row)
-    if (isTwoLine) {
-      body.push({ key: `row-${row.id}`, text: clip(title, width), tone: TONE[row.status] })
+    const name = (space: number): Span => ({
+      text: clip(row.name, Math.max(4, space)),
+      tone: NAME_TONE[row.status],
+    })
+    if (isWide) {
+      body.push({
+        kind: 'text',
+        key: `row-${row.id}`,
+        left: [...lead(row), name(width)],
+        right: tail(row),
+      })
+    } else if (isTwoLine) {
+      body.push({
+        kind: 'text',
+        key: `row-${row.id}`,
+        left: [...lead(row), name(width - leadWidth)],
+        right: [],
+      })
+      const what = outcome(row)
       if (what !== '') {
-        body.push({ key: `out-${row.id}`, text: clip(`    ${what}`, width), tone: 'dim' })
+        body.push({
+          kind: 'text',
+          key: `out-${row.id}`,
+          left: [
+            {
+              text: clip(`${' '.repeat(leadWidth)}${what}`, width),
+              tone: TONE[row.status] === 'good' ? 'dim' : TONE[row.status],
+            },
+          ],
+          right: [],
+        })
       }
     } else {
-      const word = row.status === 'check_failed' ? 'checks failed' : row.status
-      const tail = row.status === 'pending' ? '' : `  ${row.status === 'running' ? what : word}`
+      // No room for the figures: the word alone says how it ended.
+      const word =
+        row.status === 'pending'
+          ? ''
+          : row.status === 'running'
+            ? outcome(row)
+            : row.status === 'check_failed'
+              ? 'checks failed'
+              : row.status
+      const taken = word === '' ? 0 : Array.from(word).length + 2
       body.push({
+        kind: 'text',
         key: `row-${row.id}`,
-        text: `${clip(title, Math.max(8, width - Array.from(tail).length))}${tail}`,
-        tone: TONE[row.status],
+        left: [...lead(row), name(width - leadWidth - taken)],
+        right: word === '' ? [] : [{ text: word, tone: TONE[row.status] }],
       })
     }
   }
-  if (after > 0) body.push({ key: 'later', text: `… ${after} more`, tone: 'dim' })
+  if (after > 0) body.push(note('later', `… ${after} more`))
 
   return [...head, ...body]
 }
 
-/** The one line under the prompt. */
+/** The one line under the prompt. Claude Code writes `sindri:` before it. */
 export function statusLine(view: RunView): string {
   const change = `${signedPct(view.delta_pct)} of ${target(view)}`
   const cost = view.cost_usd > 0 ? ` · $${view.cost_usd.toFixed(2)}` : ''
   const total = view.rows.length
   if (view.state === 'finished') {
-    return `sindri ✔ ${view.reason} · ${change} · ${view.kept} kept${cost}`
+    return `✔ ${view.reason} · ${change} · ${view.kept} kept${cost}`
   }
   if (view.state === 'running') {
     const at = view.rows.findIndex(row => row.status === 'running') + 1
     // Between experiments nothing is in flight: say how many are done.
     const where = at > 0 ? `${at}/${total}` : `${total - view.pending}/${total} done`
 
-    return `sindri ▶ ${where} · ${change}${cost}`
+    return `▶ ${where} · ${change}${cost}`
   }
 
-  return `sindri ⏸ ${total - view.pending}/${total} done · ${change}${cost}`
+  return `⏸ ${total - view.pending}/${total} done · ${change}${cost}`
 }
 
 export type Change =

@@ -7,6 +7,9 @@ import {
   changes,
   clock,
   num,
+  lineRows,
+  lineText,
+  lineWidth,
   paneLines,
   signedPct,
   statusLine,
@@ -72,39 +75,39 @@ test('numbers, percents, clocks and bars read as the Python side prints them', a
 })
 
 test('the status line says where the run is', async () => {
-  expect(statusLine(live())).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
+  expect(statusLine(live())).toBe('▶ 4/5 · −8.8% of −15% · $1.42')
   expect(statusLine(buildView(STATE_TEXT, LOG_TEXT, NOW_MS, undefined)!)).toBe(
-    'sindri ⏸ 3/5 done · −8.8% of −15% · $1.42',
+    '⏸ 3/5 done · −8.8% of −15% · $1.42',
   )
 })
 
-test('the pane gives each candidate two lines while they fit', async () => {
-  const lines = paneLines(live(), 60, 30).map(line => line.text)
+test('a wide pane gives each candidate one line, its outcome at the right edge', async () => {
+  const lines = paneLines(live(), 76, 30)
+  const text = lines.map(lineText)
 
-  expect(lines.slice(0, 5)).toEqual([
-    'reduce bundle_bytes by 15%',
-    '1,240,000 → 1,131,500 bundle_bytes',
-    '████████████░░░░░░░░ −8.8% of −15%',
-    'running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending',
-    '$1.42',
-  ])
-  expect(paneLines(live(), 72, 30)[3]!.text).toBe(
-    'running · 8:25 · 1 kept · 1 reverted · 1 errored · 2 pending · $1.42',
-  )
-  expect(lines).toContain('✔ 1 Replace moment with date-fns')
-  expect(lines).toContain('    1,240,000 → 1,131,500 · kept · $0.62')
-  expect(lines).toContain('▶ 4 Lazy-load the settings route')
-  expect(lines).toContain('    running 0:35')
-  expect(lines[lines.length - 1]).toBe('· 5 Tree-shake the charts package')
+  expect(text[0]).toBe('reduce bundle_bytes by 15%   running  8:25')
+  const progress = lines.find(line => line.kind === 'bar')
+  expect(progress).toMatchObject({
+    label: '1,240,000 → 1,131,500 bundle_bytes',
+    figure: '−8.8% of −15%',
+    value: 0.5833,
+  })
+  expect(text).toContain('✔ 1 kept   ✗ 1 reverted   ! 1 errored   · 2 pending  $1.42')
+  expect(text).toContain('✔ 1  Replace moment with date-fns  1,240,000 → 1,131,500 · kept · $0.62')
+  expect(text).toContain('▶ 4  Lazy-load the settings route  running 0:35')
+  expect(text[text.length - 1]).toBe('· 5  Tree-shake the charts package')
 })
 
-test('a short pane drops to one line a candidate, then to a window', async () => {
-  const oneLine = paneLines(live(), 40, 13).map(line => line.text)
-  expect(oneLine).toContain('✗ 2 Inline the icon sprite  reverted')
-  expect(oneLine).toContain('▶ 4 Lazy-load the setting…  running 0:35')
-  expect(oneLine).toContain('! 3 Drop the lodash impo…  checks failed')
+test('a narrower pane drops to two lines a candidate, then one, then a window', async () => {
+  const two = paneLines(live(), 40, 30).map(lineText)
+  expect(two).toContain('▶ 4  Lazy-load the settings route')
+  expect(two).toContain('     running 0:35')
 
-  const windowed = paneLines(live(), 40, 10).map(line => line.text)
+  const one = paneLines(live(), 40, 14).map(lineText)
+  expect(one).toContain('✗ 2  Inline the icon sprite  reverted')
+  expect(one).toContain('! 3  Drop the lodash imp…  checks failed')
+
+  const windowed = paneLines(live(), 40, 11).map(lineText)
   expect(windowed.some(text => /^… \d+ earlier$/.test(text))).toBe(true)
   expect(windowed.some(text => text.startsWith('▶ 4'))).toBe(true)
 })
@@ -112,7 +115,7 @@ test('a short pane drops to one line a candidate, then to a window', async () =>
 test('no line is wider than the pane', async () => {
   for (const columns of [24, 32, 46, 60]) {
     for (const line of paneLines(live(), columns, 13)) {
-      expect(Array.from(line.text).length <= Math.max(24, columns)).toBe(true)
+      expect(lineWidth(line) <= Math.max(24, columns)).toBe(true)
     }
   }
 })
@@ -148,7 +151,7 @@ test('between experiments a live driver is still running', () => {
 
   expect(view.state).toBe('running')
   expect(view.rows.some(row => row.status === 'running')).toBe(false)
-  expect(statusLine(view)).toBe('sindri ▶ 3/5 done · −8.8% of −15% · $1.42')
+  expect(statusLine(view)).toBe('▶ 3/5 done · −8.8% of −15% · $1.42')
 })
 
 test('a lock left by a killed driver stops counting once it is past its age', () => {
@@ -167,16 +170,16 @@ test('times written with microseconds, as the backend writes them, are read', ()
   expect(buildView(micro, LOG_TEXT, NOW_MS, LOCK_TEXT)!.elapsed_seconds).toBe(504)
 })
 
-test('a long summary is broken at its dots and counted, so the buttons stay in sight', () => {
+test('the counts break between items on a narrow pane, and every row is counted', () => {
   const narrow = paneLines(live(), 30, 40)
-  const summaryLines = narrow.filter(line => line.key.startsWith('summary'))
-
-  expect(summaryLines.map(line => line.text)).toEqual([
-    'running · 8:25 · 1 kept',
-    '1 reverted · 1 errored',
-    '2 pending · $1.42',
+  expect(narrow.filter(line => line.key.startsWith('counts')).map(lineText)).toEqual([
+    '✔ 1 kept   ✗ 1 reverted',
+    '! 1 errored   · 2 pending',
+    '$1.42',
   ])
-  // A pane with room for the head, the buttons and three rows shows three rows.
-  const tight = paneLines(live(), 30, 7 + 2 + 3)
-  expect(tight.length <= 7 + 3).toBe(true)
+  // However short the pane, what is drawn fits its rows less the buttons'.
+  for (const rows of [10, 12, 16, 20]) {
+    const drawn = paneLines(live(), 40, rows).reduce((n, line) => n + lineRows(line), 0)
+    expect(drawn <= Math.max(rows - 2, 7 + 3)).toBe(true)
+  }
 })

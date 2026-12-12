@@ -143,7 +143,7 @@ test('a run in flight: status line, pane opened, pane drawn', async ($, on) => {
   const { seen, clock } = world(on, LIVE)
   await start($, clock)
 
-  expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+  expect(seen.status).toEqual(['▶ 4/5 · −8.8% of −15% · $1.42'])
   expect(seen.opened).toEqual(['sindri-run'])
   expect(seen.toasts).toEqual([]) // nothing is news on the first look
 
@@ -151,10 +151,11 @@ test('a run in flight: status line, pane opened, pane drawn', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /bundle_bytes by/ }))?.text).toBe(
     'reduce bundle_bytes by 15%',
   )
-  expect((await ui.find({ type: 'Text', text: /^▶ 4/ }))?.text).toBe(
-    '▶ 4 Lazy-load the settings route',
-  )
-  expect((await ui.find({ type: 'Text', text: /running 0:/ }))?.text).toBe('    running 0:35')
+  expect(await ui.find({ type: 'Text', text: /Lazy-load the settings/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /running 0:35/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ running $/ })).toBeDefined() // the badge
+  // A Progress reaches a test as Box and Text: its label is there.
+  expect(await ui.find({ type: 'Text', text: /1,240,000 → 1,131,500 bundle_bytes/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'stop' })).toBeDefined()
   await ui.unmount()
 })
@@ -186,14 +187,14 @@ test('a headless run has nowhere to draw: the status is kept, no pane is asked f
   await $.command.run({ command: 'sindri:status', args: '' } as any)
 
   expect(seen.opened).toEqual([])
-  expect(seen.status[0]).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
+  expect(seen.status[0]).toBe('▶ 4/5 · −8.8% of −15% · $1.42')
 })
 
 test('a paused run shows its status line and does not open the pane', async ($, on) => {
   const { seen, clock } = world(on, { [STATE]: STATE_TEXT, [LOG]: LOG_TEXT })
   await start($, clock)
 
-  expect(seen.status).toEqual(['sindri ⏸ 3/5 done · −8.8% of −15% · $1.42'])
+  expect(seen.status).toEqual(['⏸ 3/5 done · −8.8% of −15% · $1.42'])
   expect(seen.opened).toEqual([])
 })
 
@@ -209,7 +210,7 @@ test('the clock keeps the pane current and a finished experiment is announced', 
   expect(seen.toasts).toEqual([
     'kept: Lazy-load the settings route · 1,131,500 → 1,080,000',
   ])
-  expect(seen.status[seen.status.length - 1]).toBe('sindri ⏸ 4/5 done · −8.8% of −15% · $1.92')
+  expect(seen.status[seen.status.length - 1]).toBe('⏸ 4/5 done · −8.8% of −15% · $1.92')
   // What leaves for the user's collector: numbers and short status words, no names.
   expect(seen.telemetry.length).toBe(1)
   expect(seen.telemetry[0].attributes).toMatchObject({
@@ -237,7 +238,7 @@ test('between experiments the pane keeps looking as often', async ($, on) => {
   disk.set(STATE, KEPT_STATE)
   disk.set(LOG, KEPT_LOG)
   await clock.advance(2_000)
-  expect(seen.status[seen.status.length - 1]).toBe('sindri ▶ 4/5 done · −8.8% of −15% · $1.92')
+  expect(seen.status[seen.status.length - 1]).toBe('▶ 4/5 done · −8.8% of −15% · $1.92')
 
   // The lock is let go and taken again between experiments. A look that lands
   // in that gap must not slow the pane down.
@@ -247,7 +248,7 @@ test('between experiments the pane keeps looking as often', async ($, on) => {
   disk.set(LOG, DONE_LOG)
   await clock.advance(2_000)
   expect(seen.status[seen.status.length - 1]).toBe(
-    'sindri ✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
+    '✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
   )
 })
 
@@ -275,7 +276,7 @@ test('the end of a run is announced and notified once, then nothing more is said
     'plugin_attr.elapsed_seconds': 550,
   })
   expect(seen.status[seen.status.length - 1]).toBe(
-    'sindri ✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
+    '✔ halted_by_user · −8.8% of −15% · 2 kept · $1.92',
   )
 
   const looks = seen.status.length
@@ -414,7 +415,7 @@ test('/sindri:clear on a finished run clears the status line and closes the pane
   await start($, clock)
   await $.command.run({ command: 'sindri:status', args: '' } as any)
   expect(seen.opened).toEqual(['sindri-run'])
-  expect(seen.status[seen.status.length - 1]).toMatch(/^sindri ✔ halted_by_user/)
+  expect(seen.status[seen.status.length - 1]).toMatch(/^✔ halted_by_user/)
 
   // What the clear skill has Claude run.
   for (const path of [STATE, LOG]) disk.delete(path)
@@ -431,7 +432,7 @@ test('/sindri:clear on a finished run clears the status line and closes the pane
 test('a finished run removed from another terminal is noticed without any command', async ($, on) => {
   const { disk, seen, clock } = world(on, { [STATE]: KEPT_STATE, [LOG]: DONE_LOG })
   await start($, clock)
-  expect(seen.status[seen.status.length - 1]).toMatch(/^sindri ✔/)
+  expect(seen.status[seen.status.length - 1]).toMatch(/^✔/)
 
   for (const path of [STATE, LOG]) disk.delete(path)
   await clock.advance(15_000)
@@ -452,7 +453,7 @@ test('the launcher running makes the pane look again at once', async ($, on) => 
   await clock.settle()
 
   expect(seen.opened).toEqual(['sindri-run'])
-  expect(seen.status[seen.status.length - 1]).toBe('sindri ▶ 4/5 · −8.8% of −15% · $1.42')
+  expect(seen.status[seen.status.length - 1]).toBe('▶ 4/5 · −8.8% of −15% · $1.42')
 })
 
 test(
@@ -463,7 +464,7 @@ test(
     await start($, clock)
 
     expect(seen.opened).toEqual([])
-    expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+    expect(seen.status).toEqual(['▶ 4/5 · −8.8% of −15% · $1.42'])
   },
 )
 
@@ -474,7 +475,7 @@ test('a state file caught mid-write keeps what was shown', async ($, on) => {
   disk.set(STATE, '---\n{"goal": ')
   await clock.advance(2_000)
 
-  expect(seen.status).toEqual(['sindri ▶ 4/5 · −8.8% of −15% · $1.42'])
+  expect(seen.status).toEqual(['▶ 4/5 · −8.8% of −15% · $1.42'])
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /bundle_bytes by/ })).toBeDefined()
   await ui.unmount()
