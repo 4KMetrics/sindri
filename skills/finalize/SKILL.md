@@ -1,5 +1,7 @@
 ---
+name: finalize
 description: ADVANCED/DEBUG. Force a push + PR from the current run's kept commits. Finalize is normally automatic.
+disable-model-invocation: true
 ---
 
 # /sindri:finalize — manual finalize (advanced)

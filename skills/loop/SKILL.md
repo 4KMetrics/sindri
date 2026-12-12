@@ -1,5 +1,7 @@
 ---
+name: loop
 description: ADVANCED/DEBUG. Run exactly one experiment of the active run, then stop. The loop is normally automatic.
+disable-model-invocation: true
 ---
 
 # /sindri:loop — one experiment by hand (advanced)

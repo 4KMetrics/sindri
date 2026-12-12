@@ -1,4 +1,5 @@
 ---
+name: setup
 description: Scaffold or repair the benchmark script for a sindri run.
 ---
 

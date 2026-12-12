@@ -105,7 +105,9 @@ class TestMarketplaceManifest:
 
 
 class TestSlashCommands:
-    COMMANDS_DIR = REPO_ROOT / "commands"
+    """The eight things a user types: `/sindri:<name>`. Each is a skill folder
+    (`skills/<name>/SKILL.md`); the older `commands/` format is gone."""
+
     COMMAND_NAMES = ("forge", "status", "stop", "clear", "setup", "loop", "finalize", "help")
     SKILL_NAMES = ("sindri-start", "sindri-loop", "sindri-finalize", "sindri-scaffold-benchmark")
     # skill-dispatching commands -> the skill each must name in its body
@@ -117,34 +119,75 @@ class TestSlashCommands:
     }
     # inline commands carry their own logic and must not name any skill
     INLINE = ("status", "stop", "clear", "help")
+    # Only a person may abandon a run, force a push, or step the loop by hand.
+    PERSON_ONLY = ("clear", "loop", "finalize", "help")
 
     def _path(self, name: str) -> Path:
-        return self.COMMANDS_DIR / f"{name}.md"
+        return _skill_path(name)
 
-    def test_router_removed(self) -> None:
-        assert not (self.COMMANDS_DIR / "sindri.md").exists(), "the /sindri:sindri router must be gone"
+    def test_commands_directory_is_gone(self) -> None:
+        assert not (REPO_ROOT / "commands").exists(), (
+            "commands/ is the older format; a user command is skills/<name>/SKILL.md"
+        )
 
     def test_each_command_exists_with_description(self) -> None:
         for name in self.COMMAND_NAMES:
             p = self._path(name)
-            assert p.is_file(), f"missing command file: commands/{name}.md"
+            assert p.is_file(), f"missing command: skills/{name}/SKILL.md"
             fm = _parse_frontmatter(p)
-            assert fm.get("description", "").strip(), f"commands/{name}.md needs a description"
+            assert fm.get("description", "").strip(), f"skills/{name} needs a description"
+
+    def test_each_command_keeps_its_typed_name(self) -> None:
+        """`/sindri:<name>` comes from the skill's name; a rename breaks what users type."""
+        for name in self.COMMAND_NAMES:
+            fm = _parse_frontmatter(self._path(name))
+            assert fm.get("name") == name, f"skills/{name} must be named {name!r}"
+            assert fm.get("user-invocable") is not False, f"skills/{name} must stay in the slash menu"
+
+    def test_the_skills_folder_holds_nothing_else(self) -> None:
+        found = {p.parent.name for p in (REPO_ROOT / "skills").glob("*/SKILL.md")}
+        assert found == set(self.COMMAND_NAMES) | set(self.SKILL_NAMES)
+
+    def test_only_a_person_can_run_the_destructive_and_debug_commands(self) -> None:
+        for name in self.COMMAND_NAMES:
+            fm = _parse_frontmatter(self._path(name))
+            expected = name in self.PERSON_ONLY
+            assert bool(fm.get("disable-model-invocation")) is expected, (
+                f"skills/{name}: disable-model-invocation should be {expected}"
+            )
+
+    def test_only_read_only_calls_skip_the_permission_prompt(self) -> None:
+        """A skill's `allowed-tools` removes a permission prompt. Only the status
+        read and the stop file get that; starting a run, pushing a branch and
+        deleting one still ask."""
+        allowed = {
+            name: _parse_frontmatter(self._path(name)).get("allowed-tools")
+            for name in self.COMMAND_NAMES + self.SKILL_NAMES
+        }
+        assert {k: v for k, v in allowed.items() if v} == {
+            "status": 'Bash("${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh" status)',
+            "stop": "Bash(touch .sindri/current/HALT)",
+        }
 
     def test_wrappers_dispatch_to_their_skill(self) -> None:
         for cmd, skill in self.DISPATCH.items():
             body = self._path(cmd).read_text()
-            assert skill in body, f"commands/{cmd}.md should name skill: {skill}"
+            assert skill in body, f"skills/{cmd} should name skill: {skill}"
 
     def test_status_calls_backend(self) -> None:
         body = self._path("status").read_text()
-        assert '"$FORGE" status' in body, 'commands/status.md must call "$FORGE" status'
+        assert '"${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh" status' in body
 
     def test_inline_commands_name_no_skills(self) -> None:
         for name in self.INLINE:
             body = self._path(name).read_text()
             for skill in self.SKILL_NAMES:
-                assert skill not in body, f"commands/{name}.md should not name skill: {skill}"
+                assert skill not in body, f"skills/{name} should not name skill: {skill}"
+
+    def test_stop_and_the_pane_say_the_same_thing(self) -> None:
+        said = "halt signal sent. The run stops before its next experiment"
+        assert said in self._path("stop").read_text()
+        assert said in (REPO_ROOT / "hooks" / "register.tsx").read_text(encoding="utf-8")
 
 
 class TestSkillSindriStart:
@@ -292,7 +335,7 @@ class TestPlatformConformance:
     LAUNCHER = "${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"
 
     def _backend_callers(self) -> list[Path]:
-        return [_skill_path(s) for s in self.SKILLS] + [REPO_ROOT / "commands" / "status.md"]
+        return [_skill_path(s) for s in (*self.SKILLS, "status")]
 
     def test_backend_launcher_resolved_via_plugin_root(self) -> None:
         for path in self._backend_callers():
@@ -316,11 +359,11 @@ class TestPlatformConformance:
     def test_nothing_schedules_wakeups_or_dispatches_subagents(self) -> None:
         """The backend drives the loop. A skill or command that reschedules itself
         or dispatches an experiment subagent has reintroduced the old design."""
-        files = [_skill_path(s) for s in self.SKILLS] + sorted((REPO_ROOT / "commands").glob("*.md"))
+        files = sorted((REPO_ROOT / "skills").glob("*/SKILL.md"))
         for path in files:
             text = path.read_text()
-            assert "ScheduleWakeup(" not in text, f"{path.name} schedules a wakeup"
-            assert "Agent(" not in text and "Task(" not in text, f"{path.name} dispatches a subagent"
+            assert "ScheduleWakeup(" not in text, f"{path.parent.name} schedules a wakeup"
+            assert "Agent(" not in text and "Task(" not in text, f"{path.parent.name} dispatches a subagent"
 
     def test_no_symlink_installer(self) -> None:
         assert not (REPO_ROOT / "scripts" / "install-plugin.sh").exists(), (
