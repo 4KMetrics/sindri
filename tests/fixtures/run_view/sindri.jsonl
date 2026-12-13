@@ -1,0 +1,14 @@
+{"ts":"2026-12-11T18:00:00Z","run_id":"r-fixture","type":"session_start","goal":"reduce bundle_bytes by 15%","target_pct":15.0,"mode":"local"}
+{"ts":"2026-12-11T18:00:20Z","run_id":"r-fixture","type":"baseline_complete","mean":1240000.0,"noise_floor":1200.0}
+{"ts":"2026-12-11T18:00:30Z","run_id":"r-fixture","type":"event","event":"candidate_dispatched","reason":null,"details":{"candidate_id":1,"name":"Replace moment with date-fns"}}
+{"ts":"2026-12-11T18:03:10Z","run_id":"r-fixture","type":"event","event":"candidate_returned","reason":null,"details":{"candidate_id":1,"claimed_status":"improved","session_id":"s-1","cost_usd":0.615,"num_turns":14,"permission_denials":0}}
+{"ts":"2026-12-11T18:03:25Z","run_id":"r-fixture","type":"event","event":"verify","reason":null,"details":{"candidate_id":1,"verified":true,"status":"improved","metric_value":1131500.0}}
+{"ts":"2026-12-11T18:03:30Z","run_id":"r-fixture","type":"experiment","id":1,"candidate":"Replace moment with date-fns","reps_used":3,"metric_before":1240000.0,"metric_after":1131500.0,"delta":-108500.0,"confidence_ratio":90.4,"status":"improved","commit_sha":"0123456789abcdef0123456789abcdef01234567","files_modified":["src/dates.ts"]}
+{"ts":"2026-12-11T18:03:35Z","run_id":"r-fixture","type":"event","event":"candidate_dispatched","reason":null,"details":{"candidate_id":2,"name":"Inline the icon sprite"}}
+{"ts":"2026-12-11T18:05:00Z","run_id":"r-fixture","type":"event","event":"candidate_returned","reason":null,"details":{"candidate_id":2,"claimed_status":"regressed","session_id":"s-2","cost_usd":0.42,"num_turns":9,"permission_denials":0}}
+{"ts":"2026-12-11T18:05:05Z","run_id":"r-fixture","type":"experiment","id":2,"candidate":"Inline the icon sprite","reps_used":1,"metric_before":1131500.0,"metric_after":1139250.5,"delta":7750.5,"confidence_ratio":6.5,"status":"regressed","commit_sha":null,"files_modified":[]}
+{"ts":"2026-12-11T18:05:10Z","run_id":"r-fixture","type":"event","event":"candidate_dispatched","reason":null,"details":{"candidate_id":3,"name":"Drop the lodash import"}}
+this line is torn and must be skipped
+{"ts":"2026-12-11T18:07:40Z","run_id":"r-fixture","type":"event","event":"candidate_returned","reason":null,"details":{"candidate_id":3,"claimed_status":"check_failed","session_id":"s-3","cost_usd":0.38,"num_turns":11,"permission_denials":0}}
+{"ts":"2026-12-11T18:07:45Z","run_id":"r-fixture","type":"experiment","id":3,"candidate":"Drop the lodash import","reps_used":1,"metric_before":1131500.0,"metric_after":1100000.0,"delta":-31500.0,"confidence_ratio":26.2,"status":"check_failed","commit_sha":null,"files_modified":[]}
+{"ts":"2026-12-11T18:07:50Z","run_id":"r-fixture","type":"event","event":"candidate_dispatched","reason":null,"details":{"candidate_id":4,"name":"Lazy-load the settings route"}}

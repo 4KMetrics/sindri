@@ -33,6 +33,7 @@ from sindri.core.pool import pick_next
 from sindri.core.state import StateIOError, read_jsonl, read_state, state_digest
 from sindri.core.termination import check_termination, run_counters
 from sindri.core.validators import SindriState
+from sindri.core.view import num
 
 EXIT_OK = 0
 EXIT_BACKOFF = 1
@@ -259,7 +260,7 @@ def _locked_tick(  # type: ignore[no-untyped-def]
     if recorded.get("new_status") == "kept":
         best = recorded.get("current_best")
         _say(f"[{experiments_run + 1}] {candidate.name} → kept "
-             f"({metric_before:g} → {best:g})" if isinstance(best, (int, float))
+             f"({num(metric_before)} → {num(best)})" if isinstance(best, (int, float))
              else f"[{experiments_run + 1}] {candidate.name} → kept")
     else:
         blocked = f"; {denials} permission denials" if denials else ""

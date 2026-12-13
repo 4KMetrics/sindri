@@ -134,6 +134,21 @@ def _atomic_write(path: Path, content: str) -> None:
         tmp.unlink(missing_ok=True)  # no-op after a successful replace
 
 
+def is_held(
+    *,
+    dir: Path = Path(".sindri/current"),
+    max_age_seconds: float,
+    now: datetime | None = None,
+) -> bool:
+    """True while a live holder has the lock. Read-only: for displays that ask
+    "is a driver working this run right now?". It takes and changes nothing, so
+    the answer can be a moment old; never use it to decide whether to work."""
+    holder = _read_holder(dir / LOCK_FILENAME)
+    return holder is not None and _is_live(
+        holder, now=now if now is not None else _now(), max_age_seconds=max_age_seconds
+    )
+
+
 def acquire_lock(
     *,
     dir: Path = Path(".sindri/current"),

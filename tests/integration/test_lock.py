@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sindri.core.lock import LOCK_FILENAME, acquire_lock, release_lock
+from sindri.core.lock import LOCK_FILENAME, acquire_lock, is_held, release_lock
 
 T0 = datetime(2026, 6, 19, 12, 0, 0, tzinfo=timezone.utc)
 MAX_AGE = 100.0  # seconds, for deterministic age tests
@@ -103,3 +103,25 @@ class TestRelease:
         )
         assert r.acquired is True
         assert r.took_over_stale is False
+
+
+class TestIsHeld:
+    """A read-only answer to 'is a driver working this run right now?', by the
+    lock's own rule (age), for displays. It never takes or changes the lock."""
+
+    def test_no_lock_is_not_held(self, tmp_path: Path) -> None:
+        assert is_held(dir=tmp_path, max_age_seconds=MAX_AGE, now=T0) is False
+
+    def test_a_live_holder_is_held(self, tmp_path: Path) -> None:
+        acquire_lock(dir=tmp_path, max_age_seconds=MAX_AGE, now=T0, token="A")
+        assert is_held(dir=tmp_path, max_age_seconds=MAX_AGE, now=T0 + timedelta(seconds=5)) is True
+        assert "A" in (tmp_path / LOCK_FILENAME).read_text(), "reading must not change the lock"
+
+    def test_a_lock_left_by_a_killed_driver_stops_counting(self, tmp_path: Path) -> None:
+        acquire_lock(dir=tmp_path, max_age_seconds=MAX_AGE, now=T0, token="A")
+        later = T0 + timedelta(seconds=MAX_AGE + 1)
+        assert is_held(dir=tmp_path, max_age_seconds=MAX_AGE, now=later) is False
+
+    def test_a_malformed_lock_is_not_held(self, tmp_path: Path) -> None:
+        (tmp_path / LOCK_FILENAME).write_text("{}")
+        assert is_held(dir=tmp_path, max_age_seconds=MAX_AGE, now=T0) is False

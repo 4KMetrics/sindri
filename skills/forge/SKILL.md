@@ -1,4 +1,5 @@
 ---
+name: forge
 description: Start a new sindri optimization run from a goal statement — bounded, target-driven experiments on any deterministic metric.
 argument-hint: <goal statement>  e.g. reduce bundle_bytes by 15%
 ---
