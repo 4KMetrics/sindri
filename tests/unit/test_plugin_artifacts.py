@@ -267,3 +267,63 @@ class TestExperimentSubagentPrompt:
         assert re.search(r"(do|must) not\W+(`?git )?commit", body), "must prohibit git commit"
         assert re.search(r"(do|must) not\W+(`?git )?push", body), "must prohibit git push"
         assert ".sindri/" in body
+
+
+class TestPlatformConformance:
+    """Guards that the prompt artifacts use the plugin platform's real contract.
+
+    Each of these was a live defect: skills told the model to *deduce* the plugin
+    root (several wasted turns per backend call), carried a `tools:` key that
+    skills do not support, named a tool signature that does not exist, and the
+    contributor installer relied on a discovery path Claude Code does not scan.
+    """
+
+    SKILLS = ("sindri-start", "sindri-loop", "sindri-finalize", "sindri-scaffold-benchmark")
+    LAUNCHER = "${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"
+
+    def _backend_callers(self) -> list[Path]:
+        return [_skill_path(s) for s in self.SKILLS] + [REPO_ROOT / "commands" / "status.md"]
+
+    def test_backend_launcher_resolved_via_plugin_root(self) -> None:
+        for path in self._backend_callers():
+            text = path.read_text()
+            assert self.LAUNCHER in text, f"{path} must name the launcher as {self.LAUNCHER}"
+            assert "<plugin-root>" not in text, f"{path} still asks the model to deduce the plugin root"
+
+    def test_subagent_prompt_loaded_from_plugin_root(self) -> None:
+        body = _skill_path("sindri-loop").read_text()
+        assert "${CLAUDE_PLUGIN_ROOT}/prompts/experiment-subagent.md" in body
+
+    def test_skills_carry_no_unsupported_tools_key(self) -> None:
+        for name in self.SKILLS:
+            fm = _parse_frontmatter(_skill_path(name))
+            assert "tools" not in fm, f"{name}: `tools` is not a skill frontmatter field (it is ignored)"
+
+    def test_internal_skills_hidden_from_slash_menu(self) -> None:
+        for name in self.SKILLS:
+            fm = _parse_frontmatter(_skill_path(name))
+            assert fm.get("user-invocable") is False, (
+                f"{name}: internal skills must set `user-invocable: false` so the "
+                "/sindri: menu lists only the eight commands"
+            )
+
+    def test_wakeup_calls_use_the_real_signature(self) -> None:
+        for name in ("sindri-start", "sindri-loop"):
+            body = _skill_path(name).read_text()
+            assert "delaySeconds=60" in body, f"{name}: ScheduleWakeup takes delaySeconds"
+            assert "delay=60" not in body, f"{name}: ScheduleWakeup has no `delay` parameter"
+
+    def test_experiment_dispatch_names_the_agent_tool(self) -> None:
+        body = _skill_path("sindri-loop").read_text()
+        assert "`Agent` tool" in body
+        assert "Task(" not in body, "the subagent tool is `Agent`; `Task(` is the retired name"
+
+    def test_no_symlink_installer(self) -> None:
+        assert not (REPO_ROOT / "scripts" / "install-plugin.sh").exists(), (
+            "Claude Code does not discover plugins symlinked into ~/.claude/plugins; "
+            "contributors load a checkout with `claude --plugin-dir`"
+        )
+        for doc in ("README.md", "docs/DOGFOOD.md"):
+            text = (REPO_ROOT / doc).read_text()
+            assert "install-plugin.sh" not in text, f"{doc} still points at the removed installer"
+            assert "--plugin-dir" in text, f"{doc} must document `claude --plugin-dir`"

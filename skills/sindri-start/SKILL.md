@@ -1,7 +1,7 @@
 ---
 name: sindri-start
 description: Interactive, one-shot scaffolding for a new sindri optimization run. Parses goal, ensures benchmark.py exists, scans repo for candidates, gets pool approval, calls sindri init (which creates the branch, runs baseline, seeds state), and schedules the orchestrator. Use when the /sindri:forge command receives a new goal statement.
-tools: Bash, Read, Write, Edit, Glob, Grep
+user-invocable: false
 ---
 
 # sindri-start — initialize a new optimization run
@@ -10,7 +10,7 @@ You are the interactive scaffolder. Your job is to go from *"user typed a goal"*
 
 ## Pre-flight (fail fast)
 
-0. **Resolve the backend launcher.** Set `FORGE` to the absolute path of this plugin's `scripts/forge.sh` (this skill lives at `<plugin-root>/skills/sindri-start/SKILL.md`, so the wrapper is `<plugin-root>/scripts/forge.sh`). Every backend call below uses `"$FORGE" <cmd>`.
+0. **Backend launcher.** `FORGE` is this plugin's backend launcher, at the absolute path `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code fills in the plugin root when it loads this file). Shell variables do not survive from one Bash call to the next, so begin every Bash call that uses it with `FORGE="${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"`. If that path was not filled in (it still begins with `${`), this Claude Code is too old to substitute it: the plugin root is then two directories above this file. Every backend call below uses `"$FORGE" <cmd>`.
 1. **Backend reachable.** Run `"$FORGE" --version`. If it prints the `uv`-missing guidance (no `uv` on PATH), relay that message verbatim and STOP — the user must install `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`) and re-run `/sindri:forge`. Do not proceed.
 2. **No active run.** Run `"$FORGE" status`. If it reports an active run, STOP — print the current run's goal and ask: *"There's already an active run for `<existing goal>`. Continue it with `/sindri:forge` (orchestrator will resume), or abandon with `/sindri:clear` and start fresh."* Do not proceed.
 3. **`.sindri/` is gitignored.** Check `.gitignore` for a line matching `.sindri/` (or `.sindri`, or `.sindri/**`). If missing:
@@ -119,7 +119,9 @@ Use the `ScheduleWakeup` tool:
 
 ```
 ScheduleWakeup(
-  delay=60,
+  delaySeconds=60,
+  reason="sindri: first experiment tick",
+  noop=false,
   prompt="Resume sindri-loop orchestrator. Read state from .sindri/current/ and run one wakeup cycle."
 )
 ```

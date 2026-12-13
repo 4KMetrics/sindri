@@ -1,12 +1,14 @@
 ---
 name: sindri-loop
-description: The sindri orchestrator. Runs one experiment per invocation. Reads state, checks the HALT sentinel and termination predicates, picks next candidate, dispatches an experiment subagent via the Task tool, acts on the result (commit or reset), records to state, and schedules the next wakeup — unless terminated. Invoked automatically via ScheduleWakeup during an active run. A single manual tick is available via /sindri:loop (advanced/debug); otherwise do not invoke directly.
-tools: Bash, Read, Edit, Task
+description: The sindri orchestrator. Runs one experiment per invocation. Reads state, checks the HALT sentinel and termination predicates, picks next candidate, dispatches an experiment subagent via the Agent tool, acts on the result (commit or reset), records to state, and schedules the next wakeup — unless terminated. Invoked automatically via ScheduleWakeup during an active run. A single manual tick is available via /sindri:loop (advanced/debug); otherwise do not invoke directly.
+user-invocable: false
 ---
 
 # sindri-loop — per-wakeup orchestrator
 
-You run **once per wakeup**. One invocation = one experiment end-to-end. You are deliberately thin: every deterministic step goes through the backend wrapper `"$FORGE" <cmd>` (resolve `FORGE` to this plugin's `scripts/forge.sh` — the skill lives at `<plugin-root>/skills/sindri-loop/SKILL.md`, so the wrapper is `<plugin-root>/scripts/forge.sh`), every reasoning step goes to a fresh subagent via `Task`. Your own context stays tiny so autocompaction is a non-issue.
+You run **once per wakeup**. One invocation = one experiment end-to-end. You are deliberately thin: every deterministic step goes through the backend wrapper `"$FORGE" <cmd>`, every reasoning step goes to a fresh subagent via the `Agent` tool. Your own context stays tiny so autocompaction is a non-issue.
+
+`FORGE` is this plugin's backend launcher, at the absolute path `${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh` (Claude Code fills in the plugin root when it loads this file). Shell variables do not survive from one Bash call to the next, so begin every Bash call that uses it with `FORGE="${CLAUDE_PLUGIN_ROOT}/scripts/forge.sh"`. If that path was not filled in (it still begins with `${`), this Claude Code is too old to substitute it: the plugin root is then two directories above this file.
 
 **Invariant: every wakeup is identical in structure.** No state persists in your head — it all lives on disk.
 
@@ -45,7 +47,7 @@ If the sentinel exists:
 
 ### 2a. Acquire the single-writer lock
 
-A slow experiment `Task` can still be running when the next wakeup fires, putting two orchestrators on one git tree. Claim the lock now — **after** the HALT check above (so `/sindri:stop` can always halt even a wedged run), before any other work:
+A slow experiment subagent can still be running when the next wakeup fires, putting two orchestrators on one git tree. Claim the lock now — **after** the HALT check above (so `/sindri:stop` can always halt even a wedged run), before any other work:
 
 ```bash
 LOCK_JSON=$("$FORGE" acquire-lock)
@@ -62,7 +64,7 @@ Branch on the exit code — they mean different things:
 TOKEN=$(printf '%s' "$LOCK_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['token'])")
 ```
 
-Once acquired, you **must** run `"$FORGE" release-lock --token "$TOKEN"` on **every** way this wakeup can end — a structural/terminate halt, a `record-result` failure, a thrown/timed-out experiment `Task`, **and any other abnormal exit**, as well as the normal end-of-wakeup just before `ScheduleWakeup`. (A missed release is reclaimed only after the age fallback, blocking the next wakeup or two — so always release explicitly.)
+Once acquired, you **must** run `"$FORGE" release-lock --token "$TOKEN"` on **every** way this wakeup can end — a structural/terminate halt, a `record-result` failure, a thrown/timed-out experiment subagent, **and any other abnormal exit**, as well as the normal end-of-wakeup just before `ScheduleWakeup`. (A missed release is reclaimed only after the age fallback, blocking the next wakeup or two — so always release explicitly.)
 
 Otherwise, compute counters from state + jsonl:
 
@@ -123,7 +125,7 @@ Returns JSON describing the next candidate: `{"id": int, "name": str, "expected_
 
 ### 5. Dispatch the experiment subagent
 
-Load the template at `prompts/experiment-subagent.md` (relative to the plugin install path). Fill in the placeholders from the candidate + state:
+Load the template at `${CLAUDE_PLUGIN_ROOT}/prompts/experiment-subagent.md`. Fill in the placeholders from the candidate + state:
 
 - `$CANDIDATE` — the candidate JSON from step 4.
 - `$BENCHMARK_CMD` — `.claude/scripts/sindri/benchmark.py` (or whatever the benchmark path is in state).
@@ -147,10 +149,10 @@ Snapshot the run's protected state **after** that log-event and **before** handi
 EXPECTED_STATE_DIGEST=$("$FORGE" state-digest)
 ```
 
-Invoke via `Task` tool:
+Invoke via the `Agent` tool (named `Task` in older Claude Code releases):
 
 ```
-Task(
+Agent(
   subagent_type="general-purpose",
   description="sindri experiment: <candidate name>",
   prompt=<filled template>
@@ -294,7 +296,9 @@ First release the lock you've held since step 2a, then schedule the next tick (i
 
 ```
 ScheduleWakeup(
-  delay=60,
+  delaySeconds=60,
+  reason="sindri: next experiment tick",
+  noop=false,
   prompt="Resume sindri-loop orchestrator. Read state from .sindri/current/ and run one wakeup cycle."
 )
 ```
