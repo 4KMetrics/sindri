@@ -5,6 +5,11 @@ on:
     workflows: ["release-please"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Publish an existing release tag (e.g. v0.8.0) with this workflow as it is on main"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -25,13 +30,23 @@ jobs:
         with:
           # Fetch full history + tags so we can detect release commits.
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.tag || github.event.workflow_run.head_sha || github.sha }}
 
       - name: Detect release tag at HEAD
         id: gate
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           git fetch --tags --force
+          # A dispatch naming a tag publishes that tag, which must be a v<semver> release tag.
+          if [ -n "${REQUESTED_TAG}" ]; then
+            if ! [[ "${REQUESTED_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || [ "$(git rev-parse "refs/tags/${REQUESTED_TAG}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::${REQUESTED_TAG} is not a v<semver> release tag" >&2
+              exit 1
+            fi
+          fi
           # HEAD is a release when the current commit has a matching v<semver> tag.
           if TAG=$(git describe --tags --exact-match HEAD 2>/dev/null); then
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -58,7 +73,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ needs.gate.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -74,7 +89,7 @@ jobs:
         run: python -m build
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # v1.14.0
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         # PyPI trusted publishing (OIDC) — no API token. The trusted-publisher
         # config on PyPI must set Environment name: pypi to match this job.
         #   PyPI Project Name: sindri-forge · Owner: 4KMetrics
