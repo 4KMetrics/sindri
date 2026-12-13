@@ -2,7 +2,7 @@
   "name": "sindri",
   "displayName": "Sindri",
   "description": "Bounded, target-driven optimization loops for any metric you can measure deterministically. Autonomous experiments, kept-or-reverted per git commit, auto-PR on success.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "author": {
     "name": "4KMetrics",
     "email": "260103116+4kmetrics@users.noreply.github.com"
