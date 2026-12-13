@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/4KMetrics/sindri/compare/v0.7.0...v0.8.0) (2026-12-13)
+
+
+### Features
+
+* live run pane and the current plugin platform ([#81](https://github.com/4KMetrics/sindri/issues/81)) ([14961f2](https://github.com/4KMetrics/sindri/commit/14961f2dd3bc04b31d5e589156151f3c4438a086))
+* the backend runs the experiment loop (sindri run) ([#80](https://github.com/4KMetrics/sindri/issues/80)) ([0afcd4d](https://github.com/4KMetrics/sindri/commit/0afcd4d0ae94a83e3b5b1b2f72ab1b9d39552df6))
+
+
+### Bug Fixes
+
+* use the plugin platform's real contract in skills and commands ([#79](https://github.com/4KMetrics/sindri/issues/79)) ([3adae20](https://github.com/4KMetrics/sindri/commit/3adae2099bec64be135948accc963e374786ce52))
+
 ## [0.7.0](https://github.com/4KMetrics/sindri/compare/v0.6.0...v0.7.0) (2026-06-27)
 
 
