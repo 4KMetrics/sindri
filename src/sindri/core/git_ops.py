@@ -69,8 +69,20 @@ def commit_all_with_message(msg: str) -> str:
 
 
 def reset_hard_to_head() -> None:
-    """`git reset --hard HEAD` — discards all tracked file changes."""
+    """Return the working tree to exactly HEAD: discard tracked changes AND
+    remove untracked files and directories.
+
+    `git reset --hard` alone leaves a reverted experiment's *new* files behind,
+    where the next experiment is measured with them and `git add -A` commits
+    them into the next keep. A run starts from a clean tree, so any untracked,
+    non-ignored file is experiment residue.
+
+    Gitignored paths (dependency and build dirs) are kept — no `-x`. `.sindri`
+    is excluded explicitly so run state survives even in a repo that never
+    gitignored it.
+    """
     _run(["reset", "--hard", "HEAD"])
+    _run(["clean", "-fd", "--exclude=.sindri"])
 
 
 def delete_branch(name: str, *, force: bool = False) -> None:

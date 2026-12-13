@@ -70,6 +70,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_commit_kept(sub)
     _add_push_branch(sub)
     _add_log_event(sub)
+    _add_run(sub)
     return p
 
 
@@ -1490,6 +1491,42 @@ def _handle_init(args: argparse.Namespace) -> int:
         )
     )
     return 0
+
+
+def _add_run(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser(
+        "run",
+        help="drive the active run: one experiment after another until it terminates. "
+        "Progress on stderr, one JSON summary as the last stdout line. Exit 0 finished, "
+        "1 another driver holds the run, 2 stopped on an error (state preserved).",
+    )
+    p.add_argument(
+        "--max-ticks",
+        type=int,
+        default=None,
+        metavar="N",
+        help="stop after N experiments even if the run has not terminated (default: no limit)",
+    )
+    p.add_argument(
+        "--script",
+        default=".claude/scripts/sindri/benchmark.py",
+        help="benchmark script (default: .claude/scripts/sindri/benchmark.py)",
+    )
+    p.add_argument(
+        "--checks",
+        default=None,
+        help="checks script (default: .claude/scripts/sindri/checks.py when it exists)",
+    )
+
+
+@_register("run")
+def _handle_run(args: argparse.Namespace) -> int:
+    from sindri.loop import run
+
+    if args.max_ticks is not None and args.max_ticks < 1:
+        print("error: --max-ticks must be at least 1", file=sys.stderr)
+        return 2
+    return run(max_ticks=args.max_ticks, benchmark_cmd=args.script, checks_cmd=args.checks)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,8 +1,9 @@
-"""Stub experiment-subagent for E2E tests.
+"""In-process experiment stub for the subcommand-protocol tests.
 
-The real sindri-loop dispatches via `Task`; here we simulate that by mutating
-the fixture repo directly, running the real benchmark, and returning JSON that
-matches the pydantic SubagentResult schema.
+`test_loop_end_to_end.py` calls the seam subcommands one by one and uses this to
+stand in for the experiment: it mutates the fixture repo directly, runs the real
+benchmark, and returns a dict matching the SubagentResult schema. The real
+driver (`sindri run`) is tested in `test_run_driver.py` with `scripted_agent.py`.
 """
 from __future__ import annotations
 

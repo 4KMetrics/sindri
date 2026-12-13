@@ -133,3 +133,46 @@ class TestCheckTermination:
         assert result.terminated is True
         assert result.reason == "max_reverts_in_a_row"
         assert result.auto_finalize is False
+
+
+class TestRunCounters:
+    """run_counters derives the two termination inputs from the run log."""
+
+    @staticmethod
+    def _exp(status: str, id: int = 1):  # type: ignore[no-untyped-def]
+        from sindri.core.validators import JsonlExperiment
+
+        return JsonlExperiment(
+            ts=datetime.now(tz=timezone.utc), id=id, candidate="c", reps_used=1,
+            metric_before=10.0, metric_after=9.0, delta=-1.0, confidence_ratio=3.0, status=status,
+        )
+
+    @staticmethod
+    def _event():  # type: ignore[no-untyped-def]
+        from sindri.core.validators import JsonlEvent
+
+        return JsonlEvent(ts=datetime.now(tz=timezone.utc), event="candidate_dispatched")
+
+    def test_empty_log(self) -> None:
+        from sindri.core.termination import run_counters
+
+        assert run_counters([]) == (0, 0)
+
+    def test_counts_only_experiment_records(self) -> None:
+        from sindri.core.termination import run_counters
+
+        records = [self._event(), self._exp("improved"), self._event(), self._exp("regressed")]
+        assert run_counters(records) == (2, 1)
+
+    def test_reverts_reset_at_the_last_improvement(self) -> None:
+        from sindri.core.termination import run_counters
+
+        records = [self._exp("regressed"), self._exp("improved"), self._exp("errored"),
+                   self._exp("timeout"), self._exp("check_failed"), self._exp("inconclusive")]
+        assert run_counters(records) == (6, 4)
+
+    def test_events_between_reverts_do_not_break_the_streak(self) -> None:
+        from sindri.core.termination import run_counters
+
+        records = [self._exp("improved"), self._exp("regressed"), self._event(), self._exp("errored")]
+        assert run_counters(records) == (3, 2)

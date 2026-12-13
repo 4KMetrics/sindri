@@ -55,7 +55,15 @@ if [ -z "${SINDRI_FORGE_SOURCE:-}" ]; then
 fi
 
 set +e
-uvx --from "$SOURCE" python -m sindri "$@"
+if [ -n "${SINDRI_FORGE_SOURCE:-}" ] && [ -d "$SINDRI_FORGE_SOURCE" ]; then
+  # A local checkout: install it editable so source edits take effect on the
+  # very next call. `uvx --from <dir>` would cache the tool environment per
+  # version and keep serving the first build. --no-project keeps uv from
+  # adopting the *target* repo's own pyproject.
+  uv run --no-project --with-editable "$SINDRI_FORGE_SOURCE" python -m sindri "$@"
+else
+  uvx --from "$SOURCE" python -m sindri "$@"
+fi
 status=$?
 set -e
 
